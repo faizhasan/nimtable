@@ -42,7 +42,7 @@ import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
-import { errorToString } from "@/lib/utils"
+import { errorToString, formatBytes } from "@/lib/utils"
 import { deleteCatalog } from "@/lib/client/sdk.gen"
 import { useQueryClient } from "@tanstack/react-query"
 import {
@@ -416,13 +416,11 @@ export function CatalogsContent() {
                         isFileDistributionLoading ||
                         catalogConfigs.some((q) => q.isLoading) ? (
                         <div className="h-4 w-16 inline-block animate-pulse rounded bg-gray-200" />
-                      ) : catalogStats[catalog]?.storageSize ? (
-                        `${(catalogStats[catalog].storageSize / (1024 * 1024)).toFixed(2)} MB`
                       ) : catalogStats[catalog].tableCount > 0 &&
                         catalogStats[catalog].storageSize === null ? (
                         "Unavailable"
                       ) : (
-                        "0 MB"
+                        formatBytes(catalogStats[catalog].storageSize ?? 0)
                       )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-right">

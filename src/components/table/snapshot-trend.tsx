@@ -44,7 +44,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { useQuery } from "@tanstack/react-query"
-import { cn } from "@/lib/utils"
+import { cn, formatBytes } from "@/lib/utils"
 
 interface SnapshotTrendProps {
   catalog: string
@@ -256,17 +256,6 @@ export function SnapshotTrend({
     }
   }
 
-  const formatSize = (bytes: number) => {
-    const units = ["B", "KB", "MB", "GB", "TB"]
-    let size = bytes
-    let unitIndex = 0
-    while (size >= 1024 && unitIndex < units.length - 1) {
-      size /= 1024
-      unitIndex++
-    }
-    return `${size.toFixed(1)} ${units[unitIndex]}`
-  }
-
   const formatRecordCount = (count: number) => {
     if (count >= 1000000) {
       return `${(count / 1000000).toFixed(1)}M`
@@ -376,7 +365,7 @@ export function SnapshotTrend({
   const getFormatter = () => {
     switch (trendType) {
       case "size":
-        return formatSize
+        return formatBytes
       case "records":
         return formatRecordCount
       case "files":

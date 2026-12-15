@@ -6,6 +6,7 @@ import { OptimizationTable } from "./OptimizationTable"
 import { useAllTables } from "../data/hooks/useTables"
 import { useState } from "react"
 import { Database } from "lucide-react"
+import { formatBytes } from "@/lib/utils"
 
 export default function OptimizationPage() {
   const { tables, isLoading, isFileDistributionLoading } = useAllTables()
@@ -28,7 +29,9 @@ export default function OptimizationPage() {
           namespace: table.namespace,
           needsOptimization: recommendation.shouldOptimize,
           dataFiles: table.dataFileCount,
-          avgFileSize: `${(table.dataFileSizeInBytes / (1024 * 1024)).toFixed(2)} MB`,
+          avgFileSize: table.dataFileCount
+            ? formatBytes(table.dataFileSizeInBytes / table.dataFileCount)
+            : "—",
         }
       }
       return null

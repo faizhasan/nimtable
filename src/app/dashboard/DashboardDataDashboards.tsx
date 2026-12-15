@@ -1,6 +1,7 @@
 "use client"
 
 import { useContext, useMemo } from "react"
+import { formatBytes } from "@/lib/utils"
 import { useQueries } from "@tanstack/react-query"
 import Link from "next/link"
 import {
@@ -257,17 +258,6 @@ export function DashboardDataDashboards() {
 
     return list.slice(0, 3)
   }, [changeTrend, layoutTop, snapshotsByTable])
-
-  const formatBytes = (bytes: number) => {
-    const units = ["B", "KB", "MB", "GB", "TB"]
-    let v = bytes
-    let i = 0
-    while (v >= 1024 && i < units.length - 1) {
-      v /= 1024
-      i++
-    }
-    return `${v.toFixed(i === 0 ? 0 : 1)} ${units[i]}`
-  }
 
   return (
     <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

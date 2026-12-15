@@ -48,7 +48,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Collapsible, CollapsibleContent } from "@/components/ui/collapsible"
 import { useToast } from "@/hooks/use-toast"
-import { errorToString } from "@/lib/utils"
+import { errorToString, formatBytes } from "@/lib/utils"
 import { useState } from "react"
 import Link from "next/link"
 
@@ -147,12 +147,6 @@ export default function JobsPage() {
       }
       return newSet
     })
-  }
-
-  const formatBytes = (bytes: number) => {
-    const mb = bytes / (1024 * 1024)
-    const gb = mb / 1024
-    return gb >= 1 ? `${gb.toFixed(1)} GB` : `${mb.toFixed(0)} MB`
   }
 
   const formatDuration = (milliseconds: number) => {

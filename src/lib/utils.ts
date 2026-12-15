@@ -20,6 +20,16 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }
 
+export function formatBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB", "PB", "EB"]
+  let unit = 0
+  while (Math.abs(bytes) >= 1024 && unit < units.length - 1) {
+    bytes /= 1024
+    unit++
+  }
+  return `${Number(bytes.toFixed(2))} ${units[unit]}`
+}
+
 interface IcebergErrorResponse {
   error: {
     message: string

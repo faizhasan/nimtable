@@ -1,4 +1,5 @@
 import { type DistributionData } from "@/lib/data-loader"
+import { formatBytes } from "@/lib/utils"
 
 interface FileStatisticsProps {
   distribution: DistributionData
@@ -29,7 +30,7 @@ function FileTypeStats({
         </div>
         <div className="text-center">
           <div className="text-2xl font-semibold text-card-foreground">
-            {(fileSize / (1024 * 1024)).toFixed(2)} MB
+            {formatBytes(fileSize)}
           </div>
           <div className="text-xs text-muted-foreground">Size</div>
         </div>
