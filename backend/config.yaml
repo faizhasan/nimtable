@@ -57,6 +57,8 @@ catalogs:
 #  - name: glue-catalog-demo
 #    type: glue
 #    warehouse: s3://your-bucket/test
+#    # Optional: restrict REST discovery to databases starting with these prefixes.
+#    namespace-prefixes: [analytics_, reporting_]
 
 # compactor:
 #   ip: 0.0.0.0
