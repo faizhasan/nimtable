@@ -30,6 +30,7 @@ function reloadLocalData(client: QueryClient) {
         "tableData",
         "tableInfo",
         "table-history",
+        "snapshot-activity",
         "table-metadata",
         "file-distribution",
         "snapshot-distribution",

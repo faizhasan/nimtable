@@ -50,6 +50,27 @@ export async function GET(request: NextRequest, context: Context) {
 
   if (kind === "bulk") return Response.json(bulk)
 
+  if (kind === "activity") {
+    const params = request.nextUrl.searchParams
+    const prefix = params.get("prefix") ?? ""
+    const search = params.get("search") ?? ""
+    const operation = params.get("operation") ?? ""
+    const offset = Number(params.get("offset"))
+    if (!Number.isSafeInteger(offset) || offset < 0)
+      return new Response(null, { status: 400 })
+    const { rows } = await db.execute(sql`
+      SELECT c.catalog, c.namespace, c.table_name AS "table",
+             s->>'snapshot-id' AS id, s->>'parent-snapshot-id' AS parent,
+             (s->>'timestamp-ms')::double precision AS timestamp, s->'summary' AS summary
+      FROM local_catalog c CROSS JOIN LATERAL jsonb_array_elements(c.metadata->'metadata'->'snapshots') s
+      WHERE c.catalog=${catalog} AND starts_with(c.namespace, ${prefix})
+        AND strpos(lower(c.namespace || '.' || c.table_name), lower(${search})) > 0
+        ${operation ? sql`AND s->'summary'->>'operation'=${operation}` : sql``}
+      ORDER BY timestamp DESC, c.namespace, c.table_name, id
+      LIMIT 26 OFFSET ${offset}`)
+    return Response.json(rows)
+  }
+
   if (kind === "history") {
     const [, , namespace, table] = path
     const { rows } = await db.execute(sql`
