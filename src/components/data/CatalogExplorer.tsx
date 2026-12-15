@@ -68,10 +68,14 @@ function NamespaceNode({
   const [isOpen, setIsOpen] = useState(shouldAutoOpen)
   const { data, isFetching } = useNamespaceChildren(
     catalog,
-    namespace || undefined
+    namespace || undefined,
+    isOpen
   )
   const hasChildren =
-    (data?.namespaces?.length || 0) > 0 || (data?.tables?.length || 0) > 0
+    !data.namespaces ||
+    !data.tables ||
+    data.namespaces.length > 0 ||
+    data.tables.length > 0
 
   const indent = depth * 12
 

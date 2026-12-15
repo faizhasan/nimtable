@@ -74,11 +74,6 @@ export interface NamespaceChild {
   shortName: string
 }
 
-export interface NamespaceChildren {
-  namespaces: NamespaceChild[]
-  tables: string[]
-}
-
 export async function loadNamespacesAndTables(
   catalog: string,
   inBrowser: boolean = true
@@ -158,46 +153,29 @@ export async function loadNamespacesAndTables(
  */
 export async function loadNamespaceChildren(
   catalog: string,
-  parentNamespace?: string
-): Promise<NamespaceChildren> {
+  parentNamespace?: string,
+  prefix = ""
+): Promise<NamespaceChild[]> {
   const api = catalogApi(catalog, isBrowser())
   const trimmedParent = parentNamespace?.trim()
 
-  const namespacePromise = trimmedParent
-    ? api.v1.listNamespaces({ parent: trimmedParent })
-    : api.v1.listNamespaces()
-
-  // Tables exist only under a concrete namespace; root has no tables.
-  const tablesPromise = trimmedParent
-    ? api.v1.listTables(trimmedParent)
-    : Promise.resolve({ identifiers: [] as Array<{ name: string }> })
-
-  const [namespaceResp, tablesResp] = await Promise.all([
-    namespacePromise,
-    tablesPromise,
-  ])
+  const namespaceResp = await api.v1.listNamespaces(
+    trimmedParent ? { parent: trimmedParent } : undefined
+  )
 
   const namespaces =
     namespaceResp.namespaces
       ?.map((ns) => (ns || []).map((p) => (p ?? "").trim()).filter(Boolean))
-      .filter((ns) => ns.length > 0)
+      .filter(
+        (ns) => ns.length > 0 && (trimmedParent || ns[0].startsWith(prefix))
+      )
       .map((ns) => ({
         name: ns.join("."),
         shortName: ns[ns.length - 1],
       }))
       .sort((a, b) => a.shortName.localeCompare(b.shortName)) || []
 
-  const tables =
-    tablesResp.identifiers
-      ?.map((tbl) => tbl.name)
-      .sort((a, b) => {
-        return a.localeCompare(b)
-      }) || []
-
-  return {
-    namespaces,
-    tables,
-  }
+  return namespaces
 }
 
 export async function listNamespaces(catalog: string): Promise<string[]> {
@@ -425,6 +403,19 @@ export interface NamespaceTable {
   dataSizeBytes: number | null
   partitionSpecs: PartitionSpec[]
   lastUpdated: number
+}
+
+export async function listTableNames(
+  catalog: string,
+  namespace: string,
+  signal: AbortSignal
+) {
+  const response = await catalogApi(catalog).v1.listTables(
+    namespace,
+    {},
+    { signal }
+  )
+  return (response.identifiers ?? []).map((table) => table.name).sort()
 }
 
 export async function getNamespaceTables(

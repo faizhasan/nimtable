@@ -7,7 +7,10 @@ import { Input } from "@/components/ui/input"
 import { useEffect, useState } from "react"
 import { CreateNamespaceModal } from "@/components/namespace/CreateNamespaceModal"
 
-import { useNamespaces } from "../hooks/useNamespaces"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { getCatalogDetails } from "@/lib/data-loader"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { namespacePrefix, useNamespaces } from "../hooks/useNamespaces"
 import { useCatalogs } from "../hooks/useCatalogs"
 import {
   DropdownMenu,
@@ -19,6 +22,50 @@ import { FolderIcon, ChevronDown } from "lucide-react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { DataHierarchyHeader } from "@/components/data/DataHierarchyHeader"
+
+function PrefixSelector({ catalog }: { catalog: string }) {
+  const client = useQueryClient()
+  const { data: details } = useQuery({
+    queryKey: ["catalog-details", catalog],
+    queryFn: () => getCatalogDetails(catalog),
+  })
+  const selection = namespacePrefix(catalog)
+  const { data: prefix } = useQuery(selection)
+  const prefixes =
+    details?.properties?.["namespace-prefixes"]
+      ?.split(",")
+      .map((value) => value.trim())
+      .filter(Boolean) || []
+  if (!prefixes.length && !prefix) return null
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+      <span className="text-muted-foreground">{catalog} prefixes</span>
+      <ToggleGroup
+        type="single"
+        aria-label={`${catalog} namespace prefix`}
+        className="flex-wrap justify-start rounded-lg bg-muted p-1"
+        value={prefix || "*"}
+        onValueChange={(value) => {
+          if (!value) return
+          const next = value === "*" ? "" : value
+          localStorage.setItem(`namespace-prefix:${catalog}`, next)
+          client.setQueryData(selection.queryKey, next)
+        }}
+      >
+        {["*", ...prefixes].map((value) => (
+          <ToggleGroupItem
+            key={value}
+            value={value}
+            className="h-7 px-3 text-xs text-muted-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm"
+          >
+            {value === "*" ? "All" : <code>{value}</code>}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+    </div>
+  )
+}
 
 export function NamespacesContent() {
   const router = useRouter()
@@ -67,10 +114,7 @@ export function NamespacesContent() {
     return true
   })
 
-  // Check if any data is still loading
-  const isLoading = isLoadingCatalogs || isLoadingNamespaces
-
-  if (isLoading) {
+  if (isLoadingCatalogs) {
     return (
       <div className="flex flex-1 items-center justify-center">
         <div className="text-gray-500">Loading...</div>
@@ -79,7 +123,7 @@ export function NamespacesContent() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="flex h-full flex-col bg-background">
       <DataHierarchyHeader
         current="namespaces"
         catalog={selectedCatalog !== "all" ? selectedCatalog : undefined}
@@ -103,7 +147,7 @@ export function NamespacesContent() {
         </div>
       )}
       <div className="bg-card border-b border-border px-6 py-4">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" className="gap-2 bg-card border-input">
@@ -126,7 +170,7 @@ export function NamespacesContent() {
               ))}
             </DropdownMenuContent>
           </DropdownMenu>
-          <div className="flex-1 relative">
+          <div className="relative min-w-44 flex-1">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <Input
               type="text"
@@ -144,6 +188,11 @@ export function NamespacesContent() {
             Create new Namespace
           </Button>
         </div>
+        {(selectedCatalog === "all" ? catalogs : [selectedCatalog]).map(
+          (catalog) => (
+            <PrefixSelector key={catalog} catalog={catalog} />
+          )
+        )}
       </div>
 
       {/* Create Namespace Modal */}
@@ -155,7 +204,7 @@ export function NamespacesContent() {
       />
 
       {/* Namespaces List */}
-      <div className="h-[calc(100vh-200px)] overflow-auto p-6">
+      <div className="min-h-0 flex-1 overflow-auto p-6">
         {/* Table */}
         <div className="overflow-x-auto">
           <table className="w-full">
@@ -190,7 +239,8 @@ export function NamespacesContent() {
                     {namespace.catalog}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                    {namespace.tableCount}
+                    {namespace.tableCount ??
+                      (namespace.failed ? "Unavailable" : "…")}
                   </td>
                 </tr>
               ))}
@@ -198,10 +248,16 @@ export function NamespacesContent() {
           </table>
         </div>
 
-        {filteredNamespaces.length === 0 && (
-          <div className="py-8 text-center text-gray-500">
-            No namespaces found matching your criteria
+        {isLoadingNamespaces ? (
+          <div role="status" className="py-8 text-center text-muted-foreground">
+            Loading namespaces...
           </div>
+        ) : (
+          filteredNamespaces.length === 0 && (
+            <div className="py-8 text-center text-gray-500">
+              No namespaces found matching your criteria
+            </div>
+          )
         )}
       </div>
     </div>
