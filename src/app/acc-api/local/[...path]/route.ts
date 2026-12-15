@@ -19,6 +19,9 @@ import { verifyToken } from "@/lib/auth"
 import { AUTH_COOKIE_NAME } from "../../const"
 import { sql } from "drizzle-orm"
 import { NextRequest } from "next/server"
+import http from "node:http"
+import https from "node:https"
+import { finished } from "node:stream/promises"
 
 const catalog = process.env.NEXT_PUBLIC_LOCAL_CATALOG
 type Context = { params: Promise<{ path: string[] }> }
@@ -111,6 +114,23 @@ export async function GET(request: NextRequest, context: Context) {
     : missing()
 }
 
+// Large manifest scans can exceed fetch's five-minute response header timeout.
+async function refreshDistribution(url: URL) {
+  const transport = url.protocol === "https:" ? https : http
+  const response = await new Promise<http.IncomingMessage>(
+    (resolve, reject) => {
+      transport
+        .get(url, { signal: AbortSignal.timeout(30 * 60_000) }, resolve)
+        .on("error", reject)
+    }
+  )
+  response.resume()
+  await finished(response)
+  if (response.statusCode !== 200) {
+    throw new Error(`Distribution refresh failed: ${response.statusCode}`)
+  }
+}
+
 export async function POST(request: NextRequest, context: Context) {
   const { path } = await context.params
   if (!catalog || path[0] !== "refresh") return missing()
@@ -138,9 +158,11 @@ export async function POST(request: NextRequest, context: Context) {
         metadata
       ).metadata["current-snapshot-id"]
       if (snapshot && snapshot !== -1) {
-        await (
-          await read(`distribution/${catalog}/${ns}/${id}/${snapshot}`)
-        ).text()
+        await refreshDistribution(
+          new URL(
+            `${base}/distribution/${encodeURIComponent(catalog)}/${ns}/${id}/${snapshot}`
+          )
+        )
       }
       await db.execute(sql`UPDATE local_catalog SET metadata=${metadata}::jsonb - 'config' - 'storage-credentials', refreshed_at=now()
         WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}`)
