@@ -18,13 +18,18 @@ import { getJavaApiBaseUrl } from "@/lib/api-config"
 import { verifyToken } from "@/lib/auth"
 import { AUTH_COOKIE_NAME } from "../../const"
 import { sql } from "drizzle-orm"
-import { NextRequest } from "next/server"
+import { after, NextRequest } from "next/server"
 import http from "node:http"
 import https from "node:https"
 import { finished } from "node:stream/promises"
 
 const catalog = process.env.NEXT_PUBLIC_LOCAL_CATALOG
 type Context = { params: Promise<{ path: string[] }> }
+type TableKey = [string, string]
+type Progress = { total: number; done: number; failed: TableKey[] }
+
+// The local catalog runs in one standalone web process.
+let bulk: Progress | null = null
 
 function missing() {
   return Response.json(
@@ -38,12 +43,7 @@ export async function GET(request: NextRequest, context: Context) {
   const [kind, name] = path
   if (!catalog || name !== catalog) return missing()
 
-  if (kind === "inventory") {
-    const { rows } = await db.execute(sql`
-      SELECT namespace, table_name FROM local_catalog
-      WHERE catalog=${catalog} AND table_name<>'' ORDER BY namespace, table_name`)
-    return Response.json(rows.map((row) => [row.namespace, row.table_name]))
-  }
+  if (kind === "bulk") return Response.json(bulk)
 
   if (kind === "distribution") {
     const [, , namespace, table, snapshot] = path
@@ -138,34 +138,77 @@ export async function POST(request: NextRequest, context: Context) {
   if (!token || !(await verifyToken(token)))
     return new Response(null, { status: 401 })
   const base = `${getJavaApiBaseUrl()}/api`
-  const root = `catalog/${encodeURIComponent(catalog)}/v1/namespaces`
+  const catalogId = encodeURIComponent(catalog)
+  const root = `catalog/${catalogId}/v1/namespaces`
   async function read(path: string) {
     const response = await fetch(`${base}/${path}`, { cache: "no-store" })
     if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
     return response
   }
+  async function refreshTable([namespace, table]: TableKey) {
+    const ns = encodeURIComponent(namespace)
+    const id = encodeURIComponent(table)
+    const metadata = await (await read(`${root}/${ns}/tables/${id}`)).text()
+    const snapshot = require("json-bigint")({ storeAsString: true }).parse(
+      metadata
+    ).metadata["current-snapshot-id"]
+    if (snapshot && snapshot !== -1) {
+      await refreshDistribution(
+        new URL(`${base}/distribution/${catalogId}/${ns}/${id}/${snapshot}`)
+      )
+    }
+    await db.execute(sql`UPDATE local_catalog SET metadata=${metadata}::jsonb - 'config' - 'storage-credentials', refreshed_at=now()
+        WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}`)
+  }
   try {
+    if (path.length === 2 && path[1] === "bulk") {
+      const retry = request.nextUrl.searchParams.has("retry")
+      let tables: TableKey[]
+      if (retry) {
+        if (!bulk?.failed.length) return missing()
+        tables = bulk.failed
+      } else {
+        const { rows } = await db.execute(sql`
+          SELECT namespace, table_name FROM local_catalog
+          WHERE catalog=${catalog} AND table_name<>'' ORDER BY namespace, table_name`)
+        tables = rows.map((row) => [
+          String(row.namespace),
+          String(row.table_name),
+        ])
+      }
+      // Check after loading inventory so concurrent starts share the same run.
+      if (bulk && bulk.done < bulk.total) return Response.json(bulk)
+      const total = retry && bulk ? bulk.total : tables.length
+      const progress: Progress = {
+        total,
+        done: total - tables.length,
+        failed: [],
+      }
+      bulk = progress
+      const queue = tables.values()
+      async function worker() {
+        for (const table of queue) {
+          try {
+            await refreshTable(table)
+          } catch (error) {
+            console.error("Table refresh failed", table, error)
+            progress.failed.push(table)
+          }
+          progress.done++
+        }
+      }
+      after(async () => {
+        await Promise.all(Array.from({ length: 6 }, worker))
+      })
+      return Response.json(progress, { status: 202 })
+    }
     if (path.length === 3) {
       const [, namespace, table] = path
-      const ns = encodeURIComponent(namespace)
-      const id = encodeURIComponent(table)
       const existing = await db.execute(
         sql`SELECT 1 FROM local_catalog WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table} AND table_name<>''`
       )
       if (!existing.rowCount) return missing()
-      const metadata = await (await read(`${root}/${ns}/tables/${id}`)).text()
-      const snapshot = require("json-bigint")({ storeAsString: true }).parse(
-        metadata
-      ).metadata["current-snapshot-id"]
-      if (snapshot && snapshot !== -1) {
-        await refreshDistribution(
-          new URL(
-            `${base}/distribution/${encodeURIComponent(catalog)}/${ns}/${id}/${snapshot}`
-          )
-        )
-      }
-      await db.execute(sql`UPDATE local_catalog SET metadata=${metadata}::jsonb - 'config' - 'storage-credentials', refreshed_at=now()
-        WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}`)
+      await refreshTable([namespace, table])
     } else if (path.length === 1) {
       const { namespaces }: { namespaces: string[][] } = await (
         await read(root)

@@ -7,6 +7,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query"
 import { RefreshCw } from "lucide-react"
+import { useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/hooks/use-toast"
 
@@ -81,43 +82,40 @@ type Progress = {
 export function BulkRefresh({ catalog }: { catalog: string }) {
   const client = useQueryClient()
   const key = ["bulk-refresh", catalog]
-  const { data: progress } = useQuery<Progress>({
+  const { data: progress, isError } = useQuery<Progress | null>({
     queryKey: key,
-    enabled: false,
-    gcTime: Infinity,
+    queryFn: async ({ signal }) => {
+      const response = await fetch(
+        `/acc-api/local/bulk/${encodeURIComponent(catalog)}`,
+        { signal }
+      )
+      if (!response.ok) throw new Error("Could not read refresh status")
+      return response.json()
+    },
+    refetchOnMount: "always",
+    refetchInterval: ({ state: { data, status } }) =>
+      status === "error" || (data && data.done < data.total) ? 2000 : false,
   })
   const running = progress && progress.done < progress.total
+  useEffect(() => {
+    if (progress && !running) void reloadLocalData(client)
+  }, [client, progress, running])
   const refresh = useMutation({
-    mutationFn: async (retry?: Progress) => {
-      let tables = retry?.failed
-      if (!tables) {
-        const response = await fetch(
-          `/acc-api/local/inventory/${encodeURIComponent(catalog)}`
-        )
-        if (!response.ok) throw new Error("Could not load local table names")
-        tables = (await response.json()) as TableKey[]
-      }
-      const total = retry?.total ?? tables.length
-      const queue = tables.values()
-      const failed: TableKey[] = []
-      let done = total - tables.length
-      client.setQueryData(key, { total, done, failed: [] })
-      async function worker() {
-        for (const table of queue) {
-          try {
-            await refreshFromGlue(table)
-          } catch {
-            failed.push(table)
-          }
-          client.setQueryData(key, { total, done: ++done, failed: [...failed] })
-        }
-      }
-      await Promise.all(Array.from({ length: 6 }, worker))
-      await reloadLocalData(client)
+    mutationFn: async (retry: boolean) => {
+      const response = await fetch(
+        `/acc-api/local/refresh/bulk${retry ? "?retry" : ""}`,
+        { method: "POST" }
+      )
+      if (!response.ok) throw new Error("Could not start refresh")
+      return response.json() as Promise<Progress>
+    },
+    onSuccess: async (data) => {
+      await client.cancelQueries({ queryKey: key })
+      client.setQueryData(key, data)
     },
     onError: () =>
       toast({
-        title: "Could not load local tables. Try again.",
+        title: "Could not start refresh. Try again.",
         variant: "destructive",
       }),
   })
@@ -128,13 +126,15 @@ export function BulkRefresh({ catalog }: { catalog: string }) {
         <div className="space-y-1">
           <h3 className="text-sm font-medium">Local table metadata</h3>
           <p className="text-xs text-muted-foreground" role="status">
-            {running
-              ? `${progress.done} of ${progress.total} processed · ${progress.failed.length} failed. Keep this tab open.`
-              : progress
-                ? progress.total === 0
-                  ? "Refresh names from Glue first. No local tables found."
-                  : `${progress.done - progress.failed.length} updated · ${progress.failed.length} failed`
-                : "Update schemas, snapshot history and file metrics for all local tables, across all prefixes."}
+            {isError
+              ? "Reconnecting to refresh status…"
+              : running
+                ? `${progress.done} of ${progress.total} processed · ${progress.failed.length} failed. You can close this tab.`
+                : progress
+                  ? progress.total === 0
+                    ? "Refresh names from Glue first. No local tables found."
+                    : `${progress.done - progress.failed.length} updated · ${progress.failed.length} failed`
+                  : "Update schemas, snapshot history and file metrics for all local tables, across all prefixes."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -143,15 +143,17 @@ export function BulkRefresh({ catalog }: { catalog: string }) {
               size="sm"
               variant="outline"
               disabled={refresh.isPending}
-              onClick={() => refresh.mutate(progress)}
+              onClick={() => refresh.mutate(true)}
             >
               Retry failed ({progress.failed.length})
             </Button>
           )}
           <Button
             size="sm"
-            disabled={running || refresh.isPending}
-            onClick={() => refresh.mutate(undefined)}
+            disabled={
+              progress === undefined || isError || running || refresh.isPending
+            }
+            onClick={() => refresh.mutate(false)}
           >
             <RefreshCw
               className={running || refresh.isPending ? "animate-spin" : ""}
