@@ -47,6 +47,8 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.hadoop.conf.Configuration;
 import org.apache.iceberg.CatalogUtil;
+import org.apache.iceberg.aws.AwsClientFactories;
+import org.apache.iceberg.aws.AwsProperties;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
@@ -80,6 +82,11 @@ public class CatalogsServlet extends HttpServlet {
 
         // Handle specific catalog request: /api/catalogs/{catalogName}
         if (pathInfo != null && !pathInfo.equals("/") && !pathInfo.isEmpty()) {
+            String[] parts = pathInfo.split("/");
+            if (parts.length == 4 && parts[2].equals("metadata-locations")) {
+                listMetadataLocations(parts[1], parts[3], response);
+                return;
+            }
             String catalogName = pathInfo.substring(1); // Remove leading slash
             handleGetCatalogDetails(catalogName, response);
             return;
@@ -106,6 +113,41 @@ public class CatalogsServlet extends HttpServlet {
         response.setContentType("application/json");
         response.setCharacterEncoding("UTF-8");
         mapper.writeValue(response.getOutputStream(), allCatalogs);
+    }
+
+    private void listMetadataLocations(String name, String namespace, HttpServletResponse response)
+            throws IOException {
+        Config.Catalog catalog = config.getCatalog(name);
+        if (catalog == null
+                || DELETED_CONFIG_CATALOGS.contains(name)
+                || !"glue".equalsIgnoreCase(catalog.properties().get(Config.Catalog.TYPE))) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        Map<String, String> properties = catalog.properties();
+        String prefixes = properties.getOrDefault(Config.Catalog.NAMESPACE_PREFIXES, "");
+        if (!prefixes.isBlank()
+                && Stream.of(prefixes.split(","))
+                        .map(String::trim)
+                        .filter(prefix -> !prefix.isEmpty())
+                        .noneMatch(namespace::startsWith)) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        Map<String, String> locations = new HashMap<>();
+        String catalogId = new AwsProperties(properties).glueCatalogId();
+        try (var glue = AwsClientFactories.from(properties).glue()) {
+            for (var page :
+                    glue.getTablesPaginator(
+                            r -> r.catalogId(catalogId).databaseName(namespace))) {
+                for (var table : page.tableList()) {
+                    String location = table.parameters().get("metadata_location");
+                    if (location != null) locations.put(table.name(), location);
+                }
+            }
+        }
+        response.setContentType("application/json");
+        mapper.writeValue(response.getOutputStream(), locations);
     }
 
     private void handleGetCatalogDetails(String catalogName, HttpServletResponse response)
