@@ -467,13 +467,14 @@ export async function getFileDistribution(
   catalog: string,
   namespace: string,
   tableId: string,
-  snapshotId?: string
+  snapshotId?: string,
+  signal?: AbortSignal
 ): Promise<DistributionData> {
   const url = snapshotId
     ? `/api/distribution/${catalog}/${namespace}/${tableId}/${snapshotId}`
     : `/api/distribution/${catalog}/${namespace}/${tableId}`
 
-  const response = await fetch(url)
+  const response = await fetch(url, { signal })
   if (response.ok) {
     return await response.json()
   }

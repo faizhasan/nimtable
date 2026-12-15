@@ -20,19 +20,18 @@ import { Input } from "@/components/ui/input"
 import { getOptimizationRecommendation } from "@/components/table/file-distribution"
 import { useNamespaces } from "../hooks/useNamespaces"
 import { useCatalogs } from "../hooks/useCatalogs"
-import { useAllTables } from "../hooks/useTables"
+import { tableNames, useTableDistributions } from "../hooks/useTables"
 import { DataHierarchyHeader } from "@/components/data/DataHierarchyHeader"
 
 export function TablesContent() {
-  const { catalogs } = useCatalogs()
-  const { namespaces: allNamespaces } = useNamespaces(catalogs || [])
+  const { catalogs, isLoading: loadingCatalogs } = useCatalogs()
   const router = useRouter()
   const searchParams = useSearchParams()
   const catalogFromUrl = searchParams.get("catalog")
   const namespaceFromUrl = searchParams.get("namespace")
   const searchFromUrl = searchParams.get("search") || ""
 
-  const { tables, isLoading, isFileDistributionLoading } = useAllTables()
+  const [limit, setLimit] = useState(20)
 
   const [selectedStatus, setSelectedStatus] = useState<
     "all" | "needs_compaction" | "healthy"
@@ -66,49 +65,52 @@ export function TablesContent() {
     setSearchQuery(searchFromUrl)
   }, [searchFromUrl])
 
-  // Get namespaces for the selected catalog
-  const catalogNamespaces = allNamespaces.filter(
-    (ns) => ns.catalog === selectedCatalog
+  const {
+    namespaces: catalogNamespaces,
+    isLoading,
+    error,
+  } = useNamespaces(
+    selectedCatalog === "all" ? catalogs : [selectedCatalog],
+    selectedNamespace
   )
-
-  const filteredTables = tables
-    .map((item) => {
-      return {
-        ...item,
-        status: getOptimizationRecommendation(item).shouldOptimize
+  useEffect(
+    () => setLimit(20),
+    [selectedCatalog, selectedNamespace, searchQuery, selectedStatus]
+  )
+  const matches = tableNames(catalogNamespaces).filter(
+    ({ namespace, table }) =>
+      (selectedNamespace === "all" || namespace === selectedNamespace) &&
+      table.toLowerCase().includes(searchQuery.toLowerCase())
+  )
+  const visible = selectedStatus === "all" ? matches.slice(0, limit) : matches
+  const stats = useTableDistributions(isLoading ? [] : visible)
+  const filteredTables = visible
+    .map((item, index) => {
+      const data = stats[index]?.data
+      const status = !data
+        ? null
+        : getOptimizationRecommendation(data).shouldOptimize
           ? "needs_compaction"
-          : "healthy",
-      }
+          : "healthy"
+      return { ...item, data, status, failed: stats[index]?.isError }
     })
-    .filter((table) => {
-      if (
-        searchQuery &&
-        !table.table.toLowerCase().includes(searchQuery.toLowerCase())
-      ) {
-        return false
-      }
-      if (selectedCatalog !== "all" && table.catalog !== selectedCatalog) {
-        return false
-      }
-      if (
-        selectedNamespace !== "all" &&
-        table.namespace !== selectedNamespace
-      ) {
-        return false
-      }
-      if (selectedStatus !== "all" && table.status !== selectedStatus) {
-        return false
-      }
-      return true
-    })
+    .filter(
+      ({ status }) => selectedStatus === "all" || selectedStatus === status
+    )
+  const loading =
+    loadingCatalogs ||
+    isLoading ||
+    (selectedStatus !== "all" && stats.some((q) => q.isLoading))
 
   return (
-    <div className="min-h-screen bg-background flex flex-col overflow-hidden">
+    <div className="h-full bg-background flex flex-col overflow-hidden">
       <DataHierarchyHeader
         current="tables"
         catalog={catalogFromUrl}
         namespace={namespaceFromUrl}
-        count={filteredTables.length}
+        count={
+          selectedStatus === "all" ? matches.length : filteredTables.length
+        }
         rightSlot={
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground hidden sm:inline">
@@ -203,14 +205,16 @@ export function TablesContent() {
               <DropdownMenuItem onClick={() => setSelectedNamespace("all")}>
                 All Namespaces
               </DropdownMenuItem>
-              {catalogNamespaces.map((namespace) => (
-                <DropdownMenuItem
-                  key={namespace.id}
-                  onClick={() => setSelectedNamespace(namespace.name)}
-                >
-                  {namespace.name}
-                </DropdownMenuItem>
-              ))}
+              {Array.from(new Set(catalogNamespaces.map((ns) => ns.name))).map(
+                (namespace) => (
+                  <DropdownMenuItem
+                    key={namespace}
+                    onClick={() => setSelectedNamespace(namespace)}
+                  >
+                    {namespace}
+                  </DropdownMenuItem>
+                )
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
           <div className="flex-1 relative">
@@ -228,7 +232,7 @@ export function TablesContent() {
 
       {/* Table List */}
       <Choose>
-        <Choose.When condition={isFileDistributionLoading || isLoading}>
+        <Choose.When condition={loading && filteredTables.length === 0}>
           <div className="flex-1 overflow-auto p-6">
             <div className="flex items-center justify-center">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -238,13 +242,15 @@ export function TablesContent() {
         <Choose.When condition={filteredTables.length === 0}>
           <div className="flex-1 overflow-auto p-6">
             <div className="py-8 text-center text-gray-500">
-              No tables found matching your criteria
+              {error
+                ? "Unable to list tables"
+                : "No tables found matching your criteria"}
             </div>
           </div>
         </Choose.When>
         <Choose.Otherwise>
-          <div className="h-[calc(100vh-200px)] overflow-auto p-6">
-            <div className="overflow-hidden rounded-lg border bg-white shadow-sm">
+          <div className="min-h-0 flex-1 overflow-auto p-6">
+            <div className="overflow-x-auto rounded-lg border bg-white shadow-sm">
               <table className="w-full">
                 <thead className="bg-table-header border-b border-border">
                   <tr>
@@ -258,7 +264,7 @@ export function TablesContent() {
                       Status
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
-                      Storage size (GB)
+                      Storage
                     </th>
                     <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
                       Data Files
@@ -276,14 +282,26 @@ export function TablesContent() {
                         )
                       }}
                     >
-                      <td className="px-6 py-4 whitespace-nowrap text-sm font-normal text-card-foreground">
+                      <td
+                        title={table.table}
+                        className="max-w-52 truncate px-6 py-4 text-sm font-normal text-card-foreground"
+                      >
                         {table.table}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
+                      <td
+                        title={table.namespace}
+                        className="max-w-44 truncate px-6 py-4 text-sm text-muted-foreground"
+                      >
                         {table.namespace}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        {table.status === "needs_compaction" ? (
+                        {!table.status ? (
+                          table.failed ? (
+                            "Unavailable"
+                          ) : (
+                            "…"
+                          )
+                        ) : table.status === "needs_compaction" ? (
                           <Badge
                             className="bg-amber-100 text-amber-800 hover:bg-amber-200"
                             variant="outline"
@@ -300,20 +318,26 @@ export function TablesContent() {
                         )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-left">
-                        {`${(table.dataFileSizeInBytes / (1024 * 1024)).toFixed(2)} MB`}
+                        {table.data
+                          ? `${(table.data.dataFileSizeInBytes / (1024 * 1024)).toFixed(2)} MB`
+                          : "…"}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                        {table.dataFileCount}
+                        {table.data?.dataFileCount ?? "…"}
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
 
-              {catalogNamespaces?.map((item) => item.tables).flat().length ===
-                0 && (
-                <div className="py-8 text-center text-gray-500">
-                  No tables found matching your criteria
+              {visible.length < matches.length && (
+                <div className="p-4 text-center">
+                  <Button
+                    variant="outline"
+                    onClick={() => setLimit(limit + 20)}
+                  >
+                    Show more tables
+                  </Button>
                 </div>
               )}
             </div>

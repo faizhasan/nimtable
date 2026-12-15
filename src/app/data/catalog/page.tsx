@@ -42,7 +42,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useNamespaces } from "../hooks/useNamespaces"
 import { useAllTables } from "../hooks/useTables"
 import { useCatalogStats } from "../utils"
 import { formatDistanceToNow } from "date-fns"
@@ -57,14 +56,17 @@ export default function CatalogPage() {
   const catalogParam = searchParams.get("catalog")
   const catalogEncoded = encodeURIComponent(catalogParam || "")
 
-  const { namespaces } = useNamespaces([catalogParam || ""])
-  const { tables, isLoading: isLoadingTables } = useAllTables()
+  const {
+    namespaces,
+    tables,
+    isLoading: isLoadingTables,
+    isFileDistributionLoading,
+    loadStats,
+  } = useAllTables({ catalog: catalogParam || "", deferLargeScan: true })
 
-  const catalogStats = useCatalogStats(
-    [catalogParam || ""],
-    namespaces || [],
-    tables || []
-  )
+  const stats = useCatalogStats([catalogParam || ""], namespaces, tables)[
+    catalogParam || ""
+  ]
 
   const { toast } = useToast()
 
@@ -88,7 +90,8 @@ export default function CatalogPage() {
     enabled: !!catalogParam,
   })
 
-  const isPending = isConfigPending || isDetailsPending || isLoadingTables
+  const isPending = isConfigPending || isDetailsPending
+  const loadingMetrics = isLoadingTables || isFileDistributionLoading
 
   const handleDelete = async () => {
     if (!catalogParam) return
@@ -356,9 +359,17 @@ export default function CatalogPage() {
                   Storage size (GB)
                 </p>
                 <p className="text-sm font-medium text-card-foreground">
-                  {catalogStats[catalogParam || ""]?.storageSize
-                    ? `${(catalogStats[catalogParam || ""].storageSize / (1024 * 1024)).toFixed(2)} MB`
-                    : "0 MB"}
+                  {loadingMetrics ? (
+                    "…"
+                  ) : loadStats ? (
+                    <Button size="sm" variant="outline" onClick={loadStats}>
+                      Load metrics
+                    </Button>
+                  ) : stats.storageSize !== null ? (
+                    `${(stats.storageSize / (1024 * 1024)).toFixed(2)} MB`
+                  ) : (
+                    "Unavailable"
+                  )}
                 </p>
               </div>
               <div>
@@ -366,12 +377,13 @@ export default function CatalogPage() {
                   Last modified
                 </p>
                 <p className="text-sm font-medium text-card-foreground">
-                  {catalogStats[catalogParam || ""]?.lastModified
-                    ? formatDistanceToNow(
-                        catalogStats[catalogParam || ""].lastModified,
-                        { addSuffix: true }
-                      )
-                    : "Never"}
+                  {loadingMetrics || loadStats
+                    ? "—"
+                    : stats.lastModified
+                      ? formatDistanceToNow(stats.lastModified, {
+                          addSuffix: true,
+                        })
+                      : "—"}
                 </p>
               </div>
               <div>
@@ -434,7 +446,7 @@ export default function CatalogPage() {
           >
             <p className="text-xs text-muted-foreground">Namespaces</p>
             <p className="text-4xl font-semibold text-primary">
-              {catalogStats[catalogParam || ""]?.namespaceCount || 0}
+              {stats.namespaceCount}
             </p>
           </Link>
 
@@ -445,7 +457,7 @@ export default function CatalogPage() {
           >
             <p className="text-xs text-muted-foreground">Tables</p>
             <p className="text-4xl font-semibold text-primary">
-              {catalogStats[catalogParam || ""]?.tableCount || 0}
+              {isLoadingTables ? "…" : stats.tableCount}
             </p>
           </Link>
         </div>

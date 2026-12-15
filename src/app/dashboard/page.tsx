@@ -22,8 +22,15 @@ import { getScheduledTasks, type ScheduledTask } from "@/lib/client"
 import { useQuery } from "@tanstack/react-query"
 
 export default function DashboardPage() {
-  const { isLoading, isFileDistributionLoading, tables, refresh } =
-    useContext(OverviewContext)
+  const {
+    isLoading,
+    isFileDistributionLoading,
+    tables,
+    refresh,
+    tableCount,
+    loadStats,
+    error,
+  } = useContext(OverviewContext)
   const [demoOpen, setDemoOpen] = useState(false)
   const definedTables = tables.filter((t): t is NonNullable<typeof t> =>
     Boolean(t)
@@ -52,10 +59,25 @@ export default function DashboardPage() {
     failedTasks: taskFailures,
   })
 
-  if (isLoading || isFileDistributionLoading) {
+  if (isLoading || isFileDistributionLoading || loadStats || error) {
     return (
-      <div className="flex h-full items-center justify-center p-6">
-        <div className="h-16 w-16 animate-spin rounded-full border-b-2 border-t-2 border-gray-900" />
+      <div className="space-y-6 overflow-auto p-6">
+        <DashboardQuickActions />
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-6 text-sm">
+          <span role="status">
+            {isLoading
+              ? "Listing tables…"
+              : error
+                ? "Some table data is unavailable."
+                : loadStats
+                  ? `${tableCount} tables. Loading metrics for all tables can take several minutes.`
+                  : `Loading metrics for ${tables.length} of ${tableCount} tables…`}
+          </span>
+          {!isLoading && loadStats && (
+            <Button onClick={loadStats}>Load metrics</Button>
+          )}
+        </div>
+        <DashboardRunningJobs />
       </div>
     )
   }
