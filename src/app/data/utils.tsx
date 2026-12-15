@@ -39,23 +39,26 @@ export const useCatalogStats = (
         return sum + (table.dataFileSizeInBytes || 0)
       }, 0)
 
+      const tableCount = catalogNamespaces.reduce(
+        (sum, ns) => sum + ns.tables.length,
+        0
+      )
+      const timestamps = catalogTables.map(
+        (t) =>
+          tableMetadataMap[`${t.catalog}.${t.namespace}.${t.table}`]
+            ?.metadata?.["last-updated-ms"]
+      )
       acc[catalog] = {
         namespaceCount: catalogNamespaces.length,
-        tableCount: catalogTables.length,
-        storageSize: totalStorageSize,
+        tableCount,
+        storageSize:
+          catalogTables.length === tableCount ? totalStorageSize : null,
         lastModified:
-          catalogTables.length > 0
-            ? new Date(
-                Math.max(
-                  ...catalogTables.map((t) => {
-                    const key = `${t.catalog}.${t.namespace}.${t.table}`
-                    return (
-                      tableMetadataMap[key]?.metadata?.["last-updated-ms"] || 0
-                    )
-                  })
-                )
-              )
-            : new Date(),
+          tableCount &&
+          timestamps.length === tableCount &&
+          timestamps.every(Boolean)
+            ? new Date(Math.max(...timestamps))
+            : null,
       }
       return acc
     },
@@ -64,8 +67,8 @@ export const useCatalogStats = (
       {
         namespaceCount: number
         tableCount: number
-        storageSize: number
-        lastModified: Date
+        storageSize: number | null
+        lastModified: Date | null
       }
     >
   )

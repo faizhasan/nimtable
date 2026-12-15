@@ -35,7 +35,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { getCatalogConfig } from "@/lib/data-loader"
-import { getCatalogDetails, loadTableData } from "@/lib/data-loader"
+import { getCatalogDetails } from "@/lib/data-loader"
+import { useCatalogStats } from "../utils"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { Input } from "@/components/ui/input"
@@ -54,7 +55,6 @@ import {
 
 import { CreateCatalogModal } from "./CreateCatalogModal"
 import { LocalCatalogWizardModal } from "@/components/onboarding/LocalCatalogWizardModal"
-import { useNamespaces } from "../hooks/useNamespaces"
 import { useCatalogs } from "../hooks/useCatalogs"
 import { useAllTables } from "../hooks/useTables"
 import { DataHierarchyHeader } from "@/components/data/DataHierarchyHeader"
@@ -67,8 +67,13 @@ export function CatalogsContent() {
   } = useCatalogs()
   const { toast } = useToast()
   const queryClient = useQueryClient()
-  const { namespaces } = useNamespaces(catalogs || [])
-  const { tables, isLoading: isLoadingTables } = useAllTables()
+  const {
+    namespaces,
+    tables,
+    isLoading: isLoadingTables,
+    isFileDistributionLoading,
+    loadStats,
+  } = useAllTables({ deferLargeScan: true })
   const [searchQuery, setSearchQuery] = useState<string>("")
   const [mirrorModalOpen, setMirrorModalOpen] = useState<boolean>(false)
   const [createModalOpen, setCreateModalOpen] = useState<boolean>(false)
@@ -134,25 +139,7 @@ export function CatalogsContent() {
     )
   }
 
-  // Get table metadata for each table
-  const tableMetadataQueries = useQueries({
-    queries: tables.map((table) => ({
-      queryKey: ["table-metadata", table.catalog, table.namespace, table.table],
-      queryFn: () => loadTableData(table.catalog, table.namespace, table.table),
-      enabled: !!table.catalog && !!table.namespace && !!table.table,
-    })),
-  })
-
-  const tableMetadataMap = tableMetadataQueries.reduce(
-    (acc, query, index) => {
-      if (query.data && tables[index]) {
-        const key = `${tables[index].catalog}.${tables[index].namespace}.${tables[index].table}`
-        acc[key] = query.data
-      }
-      return acc
-    },
-    {} as Record<string, any>
-  )
+  const catalogStats = useCatalogStats(catalogs, namespaces, tables)
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value } = e.target
@@ -283,48 +270,6 @@ export function CatalogsContent() {
     )
   }
 
-  // Calculate catalog stats
-  const catalogStats = catalogs?.reduce(
-    (acc, catalog) => {
-      const catalogNamespaces = namespaces.filter(
-        (ns) => ns.catalog === catalog
-      )
-      const catalogTables = tables.filter((t) => t.catalog === catalog)
-      const totalStorageSize = catalogTables.reduce((sum, table) => {
-        return sum + (table.dataFileSizeInBytes || 0)
-      }, 0)
-
-      acc[catalog] = {
-        namespaceCount: catalogNamespaces.length,
-        tableCount: catalogTables.length,
-        storageSize: totalStorageSize,
-        lastModified:
-          catalogTables.length > 0
-            ? new Date(
-                Math.max(
-                  ...catalogTables.map((t) => {
-                    const key = `${t.catalog}.${t.namespace}.${t.table}`
-                    return (
-                      tableMetadataMap[key]?.metadata?.["last-updated-ms"] || 0
-                    )
-                  })
-                )
-              )
-            : new Date(),
-      }
-      return acc
-    },
-    {} as Record<
-      string,
-      {
-        namespaceCount: number
-        tableCount: number
-        storageSize: number
-        lastModified: Date
-      }
-    >
-  )
-
   return (
     <div className="flex flex-1 flex-col overflow-hidden bg-background min-h-screen">
       <LocalCatalogWizardModal
@@ -450,25 +395,43 @@ export function CatalogsContent() {
                         className="text-primary hover:text-primary/80"
                         title="View tables"
                       >
-                        {catalogStats[catalog]?.tableCount || 0}
+                        {isLoadingTables
+                          ? "…"
+                          : catalogStats[catalog]?.tableCount || 0}
                       </a>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-right">
-                      {isLoadingTables ||
-                      catalogConfigs.some((q) => q.isLoading) ||
-                      tableMetadataQueries.some((q) => q.isLoading) ? (
+                      {loadStats && !isLoadingTables ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            loadStats()
+                          }}
+                        >
+                          Load all metrics
+                        </Button>
+                      ) : isLoadingTables ||
+                        isFileDistributionLoading ||
+                        catalogConfigs.some((q) => q.isLoading) ? (
                         <div className="h-4 w-16 inline-block animate-pulse rounded bg-gray-200" />
                       ) : catalogStats[catalog]?.storageSize ? (
                         `${(catalogStats[catalog].storageSize / (1024 * 1024)).toFixed(2)} MB`
+                      ) : catalogStats[catalog].tableCount > 0 &&
+                        catalogStats[catalog].storageSize === null ? (
+                        "Unavailable"
                       ) : (
                         "0 MB"
                       )}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-right">
                       <span>
-                        {isLoadingTables ||
-                        catalogConfigs.some((q) => q.isLoading) ||
-                        tableMetadataQueries.some((q) => q.isLoading) ? (
+                        {loadStats ? (
+                          "—"
+                        ) : isLoadingTables ||
+                          isFileDistributionLoading ||
+                          catalogConfigs.some((q) => q.isLoading) ? (
                           <div className="h-4 w-16 animate-pulse rounded inline-block bg-gray-200" />
                         ) : catalogStats[catalog]?.lastModified ? (
                           formatDistanceToNow(
@@ -476,7 +439,7 @@ export function CatalogsContent() {
                             { addSuffix: true }
                           )
                         ) : (
-                          "Never"
+                          "—"
                         )}
                       </span>
                     </td>

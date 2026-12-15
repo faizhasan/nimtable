@@ -1,6 +1,7 @@
 import { DistributionItem, getFileDistribution } from "@/lib/data-loader"
 import { useQueries } from "@tanstack/react-query"
-import { useNamespaces } from "./useNamespaces"
+import { useState } from "react"
+import { Namespace, useNamespaces } from "./useNamespaces"
 import { useCatalogs } from "./useCatalogs"
 
 export interface Table {
@@ -20,47 +21,52 @@ export interface Table {
   positionDeleteFileRecordCount: number
   eqDeleteFileRecordCount: number
 }
-export const useAllTables = () => {
+
+export function tableNames(namespaces: Namespace[]) {
+  return namespaces.flatMap(({ catalog, name, tables }) =>
+    tables.map((table) => ({ table, namespace: name, catalog }))
+  )
+}
+
+export function useTableDistributions(names: ReturnType<typeof tableNames>) {
+  return useQueries({
+    queries: names.map(({ catalog, namespace, table }) => ({
+      queryKey: ["tables", catalog, namespace, table],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => ({
+        ...(await getFileDistribution(
+          catalog,
+          namespace,
+          table,
+          undefined,
+          signal
+        )),
+        catalog,
+        namespace,
+        table,
+      }),
+    })),
+  })
+}
+
+export const useAllTables = ({ deferLargeScan = false, catalog = "" } = {}) => {
   const {
     catalogs,
     isLoading: isLoadingCatalogs,
     refetch: refetchCatalogs,
   } = useCatalogs()
 
-  const { namespaces, isLoading: isLoadingNamespaces } = useNamespaces(catalogs)
-
-  const tablesNames = namespaces.flatMap((namespace) => {
-    return namespace.tables.map((table) => {
-      return {
-        table: table,
-        namespace: namespace.name,
-        catalog: namespace.catalog,
-      }
-    })
-  })
-
-  const tablesQueries = useQueries({
-    queries:
-      tablesNames.map((table) => {
-        return {
-          queryKey: ["tables", table.catalog, table.namespace, table.table],
-          queryFn: () =>
-            getFileDistribution(
-              table.catalog,
-              table.namespace,
-              table.table
-            ).then((data) => {
-              return {
-                ...data,
-                table: table.table,
-                catalog: table.catalog,
-                namespace: table.namespace,
-              }
-            }),
-          enabled: !!table.catalog && !!table.namespace && !!table.table,
-        }
-      }) || [],
-  })
+  const {
+    namespaces,
+    isLoading: isLoadingNamespaces,
+    error,
+  } = useNamespaces(catalog ? [catalog] : catalogs)
+  const isLoading = isLoadingCatalogs || isLoadingNamespaces
+  const names = tableNames(namespaces)
+  const [requested, setRequested] = useState(false)
+  const deferred = deferLargeScan && names.length > 100 && !requested
+  const tablesQueries = useTableDistributions(
+    isLoading || deferred ? [] : names
+  )
 
   const tables = tablesQueries
     .map((query) => {
@@ -70,9 +76,12 @@ export const useAllTables = () => {
 
   return {
     tables,
-    isLoading: isLoadingCatalogs || isLoadingNamespaces,
+    namespaces,
+    tableCount: names.length,
+    loadStats: deferred ? () => setRequested(true) : undefined,
+    isLoading,
     isFileDistributionLoading: tablesQueries.some((query) => query.isLoading),
-    error: tablesQueries.some((query) => query.error),
+    error: error || tablesQueries.some((query) => query.error),
     refetchCatalogs,
   }
 }
