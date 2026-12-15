@@ -51,15 +51,25 @@ export function DataPreview({ catalog, namespace, table }: DataPreviewProps) {
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  const { data, error, isPending, refetch } = useQuery<FetchSampleDataResult>({
-    queryKey: ["table-data-preview", catalog, namespace, table, page, pageSize],
-    queryFn: async () => {
-      return await fetchSampleData(catalog, namespace, table, {
+  const local = catalog === process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  const { data, error, isPending, isFetching, refetch } =
+    useQuery<FetchSampleDataResult>({
+      enabled: !local,
+      queryKey: [
+        "table-data-preview",
+        catalog,
+        namespace,
+        table,
         page,
         pageSize,
-      })
-    },
-  })
+      ],
+      queryFn: async () => {
+        return await fetchSampleData(catalog, namespace, table, {
+          page,
+          pageSize,
+        })
+      },
+    })
 
   // Pagination handlers
   const handlePageChange = (newPage: number) => {
@@ -83,12 +93,13 @@ export function DataPreview({ catalog, namespace, table }: DataPreviewProps) {
                 variant="outline"
                 size="sm"
                 onClick={() => refetch()}
-                disabled={isPending}
+                disabled={isFetching}
                 className="gap-1.5"
               >
                 <RefreshCw
-                  className={`h-3.5 w-3.5 ${isPending ? "animate-spin" : ""}`}
+                  className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`}
                 />
+                {local && "Refresh preview from source"}
               </Button>
             </div>
           </CardTitle>
@@ -96,7 +107,11 @@ export function DataPreview({ catalog, namespace, table }: DataPreviewProps) {
 
         <CardContent className="p-0">
           {/* Results or Error */}
-          {isPending ? (
+          {local && isPending && !isFetching ? (
+            <p className="p-4 text-sm text-muted-foreground">
+              Refresh to query sample rows from the source.
+            </p>
+          ) : isPending ? (
             <div className="flex justify-center items-center py-16">
               <div className="flex flex-col items-center gap-4">
                 <div className="h-8 w-8 animate-spin rounded-full border-2 border-muted border-t-blue-500"></div>

@@ -120,7 +120,14 @@ function FileDistributionSection({
     refetch,
   } = useQuery(fileDistributionQuery(catalog, namespace, tableId, refreshKey))
 
-  if (isPending || isError) {
+  if (isError) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        File metrics are unavailable.
+      </p>
+    )
+  }
+  if (isPending) {
     return <FileDistributionLoading />
   }
 

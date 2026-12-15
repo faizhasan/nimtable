@@ -478,6 +478,9 @@ export async function getFileDistribution(
   if (response.ok) {
     return await response.json()
   }
+  if (catalog === process.env.NEXT_PUBLIC_LOCAL_CATALOG) {
+    throw new Error("File metrics are unavailable locally")
+  }
   return {
     ranges: {
       "0-8M": { count: 0, percentage: 0 },

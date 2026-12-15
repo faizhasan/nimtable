@@ -21,6 +21,9 @@ export const getApiBaseUrl = (inBrowser: boolean = true) => {
   if (inBrowser) {
     return ""
   }
+  if (process.env.NEXT_PUBLIC_LOCAL_CATALOG) {
+    return `http://127.0.0.1:${process.env.PORT || 3000}`
+  }
 
   // Server-side: use environment variable or default to backend service URL
   const javaApiBaseUrl = getJavaApiBaseUrl()
