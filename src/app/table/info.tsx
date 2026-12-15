@@ -53,6 +53,7 @@ import {
   UseQueryOptions,
 } from "@tanstack/react-query"
 import { FileDistribution } from "@/components/table/file-distribution"
+import { TableHealth } from "@/components/table/table-health"
 import type { LoadTableResult, StructField } from "@/lib/data-loader"
 import { getPropertyDescription } from "@/lib/property-descriptions"
 import { useRefresh } from "@/contexts/refresh-context"
@@ -224,7 +225,14 @@ export function InfoTab({
 
   return (
     <div className="space-y-8">
-      {/* Schema Section (first) */}
+      {catalog === process.env.NEXT_PUBLIC_LOCAL_CATALOG && (
+        <TableHealth
+          catalog={catalog}
+          namespace={namespace}
+          table={table}
+          metadata={tableData.metadata}
+        />
+      )}
       <div className="bg-card border border-border rounded-lg p-6">
         <div className="flex items-center gap-2 mb-4">
           <svg

@@ -50,6 +50,19 @@ export async function GET(request: NextRequest, context: Context) {
 
   if (kind === "bulk") return Response.json(bulk)
 
+  if (kind === "history") {
+    const [, , namespace, table] = path
+    const { rows } = await db.execute(sql`
+      SELECT extract(epoch FROM observed_at) * 1000 AS time,
+             snapshot_count AS snapshots, manifest_count AS manifests
+      FROM local_table_history
+      WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}
+      ORDER BY observed_at DESC LIMIT 180`)
+    return Response.json(
+      rows.reverse().map((row) => ({ ...row, time: Number(row.time) }))
+    )
+  }
+
   if (kind === "distribution") {
     const [, , namespace, table, snapshot] = path
     const {
