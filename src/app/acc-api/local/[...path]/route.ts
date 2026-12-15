@@ -35,6 +35,13 @@ export async function GET(request: NextRequest, context: Context) {
   const [kind, name] = path
   if (!catalog || name !== catalog) return missing()
 
+  if (kind === "inventory") {
+    const { rows } = await db.execute(sql`
+      SELECT namespace, table_name FROM local_catalog
+      WHERE catalog=${catalog} AND table_name<>'' ORDER BY namespace, table_name`)
+    return Response.json(rows.map((row) => [row.namespace, row.table_name]))
+  }
+
   if (kind === "distribution") {
     const [, , namespace, table, snapshot] = path
     const {

@@ -34,6 +34,7 @@ import { deleteCatalog } from "@/lib/client/sdk.gen"
 import { getCatalogConfig, getCatalogDetails } from "@/lib/data-loader"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
+import { BulkRefresh } from "@/components/data/LocalRefresh"
 import { useToast } from "@/hooks/use-toast"
 import { errorToString } from "@/lib/utils"
 import { CircleQuestionIcon } from "@/components/icon"
@@ -326,6 +327,10 @@ export default function CatalogPage() {
       </div>
       {/* Main content with cards */}
       <div className="flex-1 p-6 bg-[#fafafa]">
+        {catalogParam &&
+          catalogParam === process.env.NEXT_PUBLIC_LOCAL_CATALOG && (
+            <BulkRefresh catalog={catalogParam} />
+          )}
         <div className="grid grid-cols-1 md:grid-cols-5 gap-4 mb-4">
           {/* Details card - spans 3 columns */}
           <div className="md:col-span-3 bg-card border border-border rounded-lg p-3">
