@@ -164,7 +164,10 @@ public class Server {
             org.apache.iceberg.catalog.Catalog icebergCatalog =
                     CatalogUtil.buildIcebergCatalog(name, properties, new Configuration());
 
-            RESTCatalogAdapter adapter = new RESTCatalogAdapter(icebergCatalog);
+            RESTCatalogAdapter adapter =
+                    new RESTCatalogAdapter(
+                            icebergCatalog,
+                            properties.getOrDefault(Config.Catalog.NAMESPACE_PREFIXES, ""));
 
             // Register servlet + mapping. Jetty can be picky about adding servlet mappings after
             // the

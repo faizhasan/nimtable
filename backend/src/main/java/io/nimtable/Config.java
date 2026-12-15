@@ -45,6 +45,7 @@ public record Config(
         public static final String CATALOG_IMPL = CatalogProperties.CATALOG_IMPL;
         public static final String FILE_IO_IMPL = CatalogProperties.FILE_IO_IMPL;
         public static final String WAREHOUSE_LOCATION = CatalogProperties.WAREHOUSE_LOCATION;
+        public static final String NAMESPACE_PREFIXES = "namespace-prefixes";
     }
 
     public static class CatalogDeserializer extends JsonDeserializer<Catalog> {
@@ -63,7 +64,11 @@ public record Config(
             Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
             while (fields.hasNext()) {
                 Map.Entry<String, JsonNode> field = fields.next();
-                if (!"name".equals(field.getKey())) {
+                if (Catalog.NAMESPACE_PREFIXES.equals(field.getKey())
+                        && field.getValue().isArray()) {
+                    String[] prefixes = p.getCodec().treeToValue(field.getValue(), String[].class);
+                    properties.put(field.getKey(), String.join(",", prefixes));
+                } else if (!"name".equals(field.getKey())) {
                     properties.put(field.getKey(), field.getValue().asText());
                 }
             }

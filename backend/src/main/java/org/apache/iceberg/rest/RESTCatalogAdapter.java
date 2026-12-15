@@ -99,16 +99,24 @@ public class RESTCatalogAdapter extends BaseHTTPClient {
                     .buildOrThrow();
 
     private final Catalog catalog;
+    private final List<String> namespacePrefixes;
     private final SupportsNamespaces asNamespaceCatalog;
     private final ViewCatalog asViewCatalog;
 
     private AuthSession authSession = AuthSession.EMPTY;
 
-    public RESTCatalogAdapter(Catalog catalog) {
+    public RESTCatalogAdapter(Catalog catalog, String prefixes) {
         this.catalog = catalog;
+        this.namespacePrefixes =
+                Splitter.on(',').trimResults().omitEmptyStrings().splitToList(prefixes);
         this.asNamespaceCatalog =
                 catalog instanceof SupportsNamespaces ? (SupportsNamespaces) catalog : null;
         this.asViewCatalog = catalog instanceof ViewCatalog ? (ViewCatalog) catalog : null;
+    }
+
+    private boolean matchesPrefix(Namespace namespace) {
+        return namespacePrefixes.isEmpty()
+                || namespacePrefixes.stream().anyMatch(namespace.toString()::startsWith);
     }
 
     enum Route {
@@ -301,6 +309,12 @@ public class RESTCatalogAdapter extends BaseHTTPClient {
     @SuppressWarnings({"MethodLength", "checkstyle:CyclomaticComplexity"})
     public <T extends RESTResponse> T handleRequest(
             Route route, Map<String, String> vars, Object body, Class<T> responseType) {
+        if (!namespacePrefixes.isEmpty() && vars.containsKey("namespace")) {
+            Namespace namespace = namespaceFromPathVars(vars);
+            if (!matchesPrefix(namespace)) {
+                throw new NoSuchNamespaceException("No such namespace: %s", namespace);
+            }
+        }
         switch (route) {
             case TOKENS:
                 return castResponse(responseType, handleOAuthRequest(body));
@@ -338,33 +352,23 @@ public class RESTCatalogAdapter extends BaseHTTPClient {
                     String pageToken = PropertyUtil.propertyAsString(vars, "pageToken", null);
                     String pageSize = PropertyUtil.propertyAsString(vars, "pageSize", null);
 
-                    if (pageSize != null) {
-                        if (ns == null) {
-                            // Graceful fallback: treat this server as "no pagination support" for
-                            // root listing.
-                            return castResponse(
-                                    responseType,
-                                    ListNamespacesResponse.builder()
-                                            .addAll(asNamespaceCatalog.listNamespaces())
-                                            .build());
-                        }
+                    if (ns == null) {
+                        // Root discovery returns the full list even when a page size is requested.
+                        List<Namespace> namespaces =
+                                asNamespaceCatalog.listNamespaces().stream()
+                                        .filter(this::matchesPrefix)
+                                        .toList();
+                        return castResponse(
+                                responseType,
+                                ListNamespacesResponse.builder().addAll(namespaces).build());
+                    }
+                    if (pageSize != null && matchesPrefix(ns)) {
                         return castResponse(
                                 responseType,
                                 CatalogHandlers.listNamespaces(
                                         asNamespaceCatalog, ns, pageToken, pageSize));
-                    } else {
-                        if (ns != null && ns.length() > 0) {
-                            // only support one level of namespace listing
-                            return castResponse(
-                                    responseType, ListNamespacesResponse.builder().build());
-                        } else {
-                            return castResponse(
-                                    responseType,
-                                    ListNamespacesResponse.builder()
-                                            .addAll(asNamespaceCatalog.listNamespaces())
-                                            .build());
-                        }
                     }
+                    return castResponse(responseType, ListNamespacesResponse.builder().build());
                 }
                 break;
 
