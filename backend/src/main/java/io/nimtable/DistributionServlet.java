@@ -97,7 +97,7 @@ public class DistributionServlet extends HttpServlet {
 
             DataDistribution dataDistribution =
                     calculateDistributionStats(
-                            catalog, catalogName, namespace, tableName, snapshotId);
+                            catalog, catalogName, namespace, tableName, snapshotId, response);
             int totalFiles = 0;
             for (Map.Entry<String, Integer> entry : dataDistribution.getRanges().entrySet()) {
                 totalFiles += entry.getValue();
@@ -146,7 +146,8 @@ public class DistributionServlet extends HttpServlet {
             String catalogName,
             String namespace,
             String tableName,
-            String snapshotId) {
+            String snapshotId,
+            HttpServletResponse response) {
         if (snapshotId != null) {
             // Try to get from cache first
             DataDistribution cached =
@@ -208,6 +209,7 @@ public class DistributionServlet extends HttpServlet {
 
         try (FileIO fileIO = table.io()) {
             List<ManifestFile> manifests = snapshot.allManifests(fileIO);
+            response.setIntHeader("X-Manifest-Count", manifests.size());
             for (ManifestFile manifest : manifests) {
                 switch (manifest.content()) {
                     case DATA:

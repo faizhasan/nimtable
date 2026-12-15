@@ -446,6 +446,8 @@ export interface DistributionItem {
 }
 
 export interface DistributionData {
+  snapshotCount?: number | null
+  manifestCount?: number | null
   ranges: {
     [range: string]: DistributionItem
   }

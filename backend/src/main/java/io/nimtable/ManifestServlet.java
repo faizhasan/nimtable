@@ -129,7 +129,9 @@ public class ManifestServlet extends HttpServlet {
         try (FileIO fileIO = table.io()) {
             List<ManifestFile> manifests = snapshot.allManifests(fileIO);
             var rootNode = objectMapper.createObjectNode();
-            if (manifestNumber == null) {
+            if (request.getParameter("count") != null) {
+                rootNode.put("count", manifests.size());
+            } else if (manifestNumber == null) {
                 rootNode.put("snapshot_id", snapshotId);
                 rootNode.put("manifest_list_location", snapshot.manifestListLocation());
                 var manifestsNode = objectMapper.createArrayNode();
