@@ -18,7 +18,7 @@ import type { ScheduledTask } from "@/lib/client"
 import type { DistributionData } from "@/lib/data-loader"
 import { getOptimizationRecommendation } from "@/components/table/file-distribution"
 
-type OverviewTable = DistributionData & {
+export type OverviewTable = DistributionData & {
   table: string
   catalog: string
   namespace: string

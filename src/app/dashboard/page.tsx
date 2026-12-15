@@ -2,6 +2,7 @@
 
 import { OverviewContext } from "./OverviewProvider"
 import { TableWatchlist } from "./TableWatchlist"
+import { TableOverview } from "./TableOverview"
 import { ActivityFeed } from "./ActivityFeed"
 import { useContext, useState } from "react"
 import { ConnectCatalogStep } from "@/components/onboarding/connect-catalog-step"
@@ -32,6 +33,8 @@ export default function DashboardPage() {
     error,
   } = useContext(OverviewContext)
   const [demoOpen, setDemoOpen] = useState(false)
+  const local = process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  const [showHistory, setShowHistory] = useState(!local)
   const definedTables = tables.filter((t): t is NonNullable<typeof t> =>
     Boolean(t)
   )
@@ -77,6 +80,25 @@ export default function DashboardPage() {
             <Button onClick={loadStats}>Load metrics</Button>
           )}
         </div>
+        <DashboardRunningJobs />
+      </div>
+    )
+  }
+
+  const missingMetrics = definedTables.filter(
+    (t) => t.dataFileCount == null
+  ).length
+  if (local && (!tables.length || missingMetrics)) {
+    return (
+      <div className="space-y-6 overflow-auto p-6">
+        {missingMetrics > 0 && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {missingMetrics} tables lack cached file metrics. Refresh them to
+            calculate overall health.
+          </p>
+        )}
+        <TableOverview tables={definedTables} />
+        <DashboardQuickActions />
         <DashboardRunningJobs />
       </div>
     )
@@ -134,13 +156,16 @@ export default function DashboardPage() {
           </h2>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Welcome back to your Iceberg lakehouse control center
+          {local
+            ? `${local} · Cached table metrics`
+            : "Welcome back to your Iceberg lakehouse control center"}
         </p>
       </div>
 
       <div className="flex-1 overflow-auto p-6">
         <div className="w-full space-y-6">
           <DashboardKpiGrid />
+          <TableOverview tables={definedTables} />
           <DashboardWhatsChanged
             snapshot={{
               healthScore: health.score,
@@ -158,7 +183,13 @@ export default function DashboardPage() {
               ),
             }}
           />
-          <DashboardDataDashboards />
+          {showHistory ? (
+            <DashboardDataDashboards />
+          ) : (
+            <Button variant="outline" onClick={() => setShowHistory(true)}>
+              Load snapshot trends, activity and watchlist
+            </Button>
+          )}
           <DashboardQuickActions />
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             <div className="lg:col-span-2">
@@ -168,8 +199,8 @@ export default function DashboardPage() {
               <DashboardRunningJobs />
             </div>
           </div>
-          <ActivityFeed />
-          <TableWatchlist />
+          {showHistory && <ActivityFeed />}
+          {showHistory && <TableWatchlist />}
         </div>
       </div>
     </div>

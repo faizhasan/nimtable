@@ -38,20 +38,24 @@ export const getOptimizationRecommendation = (
   const tooManyFiles = totalFiles > 1000
 
   // 3. Check file size distribution
-  const fileSizes = Object.entries(ranges).flatMap(([range, data]) => {
-    const [min, max] = range.split("-").map((size) => {
-      if (size.endsWith("M")) {
-        return parseInt(size) * 1024 * 1024
-      }
-      return parseInt(size)
+  // Weight the bucket midpoints without allocating an entry per file.
+  const buckets = Object.entries(ranges)
+    .filter(([, data]) => data.count > 0)
+    .map(([range, data]) => {
+      const [min, max] = range.split("-").map((size) => {
+        if (size.endsWith("M")) {
+          return parseInt(size) * 1024 * 1024
+        }
+        return parseInt(size)
+      })
+      return { size: (min + max) / 2, count: data.count }
     })
-    const avgSize = (min + max) / 2
-    return Array(data.count).fill(avgSize)
-  })
 
-  const mean = fileSizes.reduce((a, b) => a + b, 0) / fileSizes.length
+  const mean =
+    buckets.reduce((sum, b) => sum + b.size * b.count, 0) / totalFiles
   const variance =
-    fileSizes.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / fileSizes.length
+    buckets.reduce((sum, b) => sum + (b.size - mean) ** 2 * b.count, 0) /
+    totalFiles
   const stdDev = Math.sqrt(variance)
   const coefficientOfVariation = stdDev / mean
   const unevenDistribution = coefficientOfVariation > 0.5

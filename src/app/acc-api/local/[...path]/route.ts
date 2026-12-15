@@ -43,12 +43,55 @@ function missing() {
   )
 }
 
+function distribution({ ranges, ...counts }: Record<string, unknown>) {
+  const entries = Object.entries((ranges ?? {}) as Record<string, number>)
+  const total = entries.reduce((sum, [, count]) => sum + count, 0)
+  return {
+    ...Object.fromEntries(
+      Object.entries(counts).map(([key, value]) => [
+        key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()),
+        value === null ? null : Number(value),
+      ])
+    ),
+    ranges: Object.fromEntries(
+      entries.map(([range, count]) => [
+        range,
+        { count, percentage: total ? Math.round((100 * count) / total) : 0 },
+      ])
+    ),
+  }
+}
+
 export async function GET(request: NextRequest, context: Context) {
   const { path } = await context.params
   const [kind, name] = path
   if (!catalog || name !== catalog) return missing()
 
   if (kind === "bulk") return Response.json(bulk)
+
+  if (kind === "overview") {
+    const prefix = request.nextUrl.searchParams.get("prefix") ?? ""
+    const { rows } = await db.execute(sql`
+      SELECT c.namespace, c.table_name, h.snapshot_count, h.manifest_count,
+             d.ranges, d.data_file_count, d.position_delete_file_count, d.eq_delete_file_count,
+             d.data_file_size_in_bytes, d.position_delete_file_size_in_bytes, d.eq_delete_file_size_in_bytes,
+             d.data_file_record_count, d.position_delete_file_record_count, d.eq_delete_file_record_count
+      FROM local_catalog c
+      LEFT JOIN local_table_history h ON (h.catalog,h.namespace,h.table_name,h.observed_at)
+        = (c.catalog,c.namespace,c.table_name,c.refreshed_at)
+      LEFT JOIN data_distributions d ON (d.catalog_name,d.namespace,d.table_name,d.snapshot_id)
+        = (c.catalog,c.namespace,c.table_name,h.snapshot_id)
+      WHERE c.catalog=${catalog} AND c.table_name<>'' AND starts_with(c.namespace, ${prefix})
+      ORDER BY c.namespace, c.table_name`)
+    return Response.json(
+      rows.map(({ namespace, table_name, ...stats }) => ({
+        catalog,
+        namespace,
+        table: table_name,
+        ...distribution(stats),
+      }))
+    )
+  }
 
   if (kind === "activity") {
     const params = request.nextUrl.searchParams
@@ -101,26 +144,7 @@ export async function GET(request: NextRequest, context: Context) {
         AND d.snapshot_id = coalesce(${snapshot ?? null}, c.metadata->'metadata'->>'current-snapshot-id', d.snapshot_id)
       ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`)
     if (!row) return missing()
-    const { ranges, ...counts } = row
-    const entries = Object.entries(ranges as Record<string, number>)
-    const total = entries.reduce((sum, [, count]) => sum + count, 0)
-    return Response.json({
-      ...Object.fromEntries(
-        Object.entries(counts).map(([key, value]) => [
-          key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()),
-          value === null ? null : Number(value),
-        ])
-      ),
-      ranges: Object.fromEntries(
-        entries.map(([range, count]) => [
-          range,
-          {
-            count,
-            percentage: total ? Math.round((100 * count) / total) : 0,
-          },
-        ])
-      ),
-    })
+    return Response.json(distribution(row))
   }
 
   if (kind !== "catalog" || path[3] !== "namespaces") return missing()

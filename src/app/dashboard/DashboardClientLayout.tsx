@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation"
 
 import { DashboardLayout } from "@/components/layouts/dashboard-layout"
 
-import { DashboardProvider } from "./OverviewProvider"
+import { DashboardProvider, LocalDashboardProvider } from "./OverviewProvider"
 
 function getDashboardTitle(pathname: string): string {
   if (pathname === "/dashboard") return "Dashboard"
@@ -21,11 +21,12 @@ export default function DashboardClientLayout({
   const title = getDashboardTitle(pathname)
 
   const layout = <DashboardLayout title={title}>{children}</DashboardLayout>
-  if (
-    pathname === "/dashboard/activity" &&
-    process.env.NEXT_PUBLIC_LOCAL_CATALOG
-  ) {
-    return layout
+  const local = process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  if (local) {
+    if (pathname === "/dashboard/activity") return layout
+    return (
+      <LocalDashboardProvider catalog={local}>{layout}</LocalDashboardProvider>
+    )
   }
   return <DashboardProvider>{layout}</DashboardProvider>
 }
