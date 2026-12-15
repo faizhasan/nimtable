@@ -55,11 +55,14 @@ export async function GET(request: NextRequest, context: Context) {
     const {
       rows: [row],
     } = await db.execute(sql`
-      SELECT d.ranges, d.data_file_count, d.position_delete_file_count, d.eq_delete_file_count,
+      SELECT h.snapshot_count, h.manifest_count,
+             d.ranges, d.data_file_count, d.position_delete_file_count, d.eq_delete_file_count,
              d.data_file_size_in_bytes, d.position_delete_file_size_in_bytes, d.eq_delete_file_size_in_bytes,
              d.data_file_record_count, d.position_delete_file_record_count, d.eq_delete_file_record_count
       FROM data_distributions d JOIN local_catalog c
         ON (d.catalog_name,d.namespace,d.table_name) = (c.catalog,c.namespace,c.table_name)
+      LEFT JOIN local_table_history h ON (h.catalog,h.namespace,h.table_name,h.observed_at,h.snapshot_id)
+        = (c.catalog,c.namespace,c.table_name,c.refreshed_at,d.snapshot_id)
       WHERE c.catalog=${catalog} AND c.namespace=${namespace} AND c.table_name=${table}
         AND d.snapshot_id = coalesce(${snapshot ?? null}, c.metadata->'metadata'->>'current-snapshot-id', d.snapshot_id)
       ORDER BY d.updated_at DESC, d.id DESC LIMIT 1`)
@@ -71,7 +74,7 @@ export async function GET(request: NextRequest, context: Context) {
       ...Object.fromEntries(
         Object.entries(counts).map(([key, value]) => [
           key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase()),
-          Number(value),
+          value === null ? null : Number(value),
         ])
       ),
       ranges: Object.fromEntries(
@@ -134,6 +137,7 @@ async function refreshDistribution(url: URL) {
   if (response.statusCode !== 200) {
     throw new Error(`Distribution refresh failed: ${response.statusCode}`)
   }
+  return response.headers["x-manifest-count"]
 }
 
 export async function POST(request: NextRequest, context: Context) {
@@ -150,20 +154,36 @@ export async function POST(request: NextRequest, context: Context) {
     if (!response.ok) throw new Error(`Refresh failed: ${response.status}`)
     return response
   }
+  async function countManifests(key: string): Promise<number> {
+    const response = await read(`manifest/${key}?count`)
+    const { count } = await response.json()
+    if (!Number.isInteger(count)) throw new Error("Missing manifest count")
+    return count
+  }
   async function refreshTable([namespace, table]: TableKey) {
     const ns = encodeURIComponent(namespace)
     const id = encodeURIComponent(table)
     const metadata = await (await read(`${root}/${ns}/tables/${id}`)).text()
-    const snapshot = require("json-bigint")({ storeAsString: true }).parse(
-      metadata
-    ).metadata["current-snapshot-id"]
+    const { metadata: details } = require("json-bigint")({
+      storeAsString: true,
+    }).parse(metadata)
+    const snapshot = details["current-snapshot-id"]
+    let manifestCount = 0
     if (snapshot && snapshot !== -1) {
-      await refreshDistribution(
-        new URL(`${base}/distribution/${catalogId}/${ns}/${id}/${snapshot}`)
+      const key = `${catalogId}/${ns}/${id}/${snapshot}`
+      const count = await refreshDistribution(
+        new URL(`${base}/distribution/${key}`)
       )
+      // A cached distribution skips the scan. Read only the manifest list in that case.
+      manifestCount = count == null ? await countManifests(key) : Number(count)
     }
-    await db.execute(sql`UPDATE local_catalog SET metadata=${metadata}::jsonb - 'config' - 'storage-credentials', refreshed_at=now()
-        WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}`)
+    await db.execute(sql`WITH updated AS (
+      UPDATE local_catalog SET metadata=${metadata}::jsonb - 'config' - 'storage-credentials', refreshed_at=now()
+      WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${table}
+      RETURNING catalog, namespace, table_name, refreshed_at
+    ) INSERT INTO local_table_history (catalog, namespace, table_name, observed_at, snapshot_id, snapshot_count, manifest_count)
+      SELECT catalog, namespace, table_name, refreshed_at, ${String(snapshot ?? -1)},
+        ${details.snapshots?.length ?? 0}, ${manifestCount} FROM updated`)
   }
   try {
     if (path.length === 2 && path[1] === "bulk") {
@@ -171,16 +191,20 @@ export async function POST(request: NextRequest, context: Context) {
         namespace: string
         table_name: string
         location: string | null
+        missing_count_for: string | null
       }>(sql`
-        SELECT namespace, table_name, metadata->>'metadata-location' AS location
-        FROM local_catalog WHERE catalog=${catalog} AND table_name<>''
-        ORDER BY namespace, table_name`)
+        SELECT c.namespace, c.table_name, c.metadata->>'metadata-location' AS location,
+               CASE WHEN h.manifest_count IS NULL THEN h.snapshot_id END AS missing_count_for
+        FROM local_catalog c LEFT JOIN local_table_history h
+          ON (h.catalog,h.namespace,h.table_name,h.observed_at) = (c.catalog,c.namespace,c.table_name,c.refreshed_at)
+        WHERE c.catalog=${catalog} AND c.table_name<>''
+        ORDER BY c.namespace, c.table_name`)
       if (bulk && bulk.done < bulk.total) return Response.json(bulk)
       const retryFailed = request.nextUrl.searchParams.has("retry")
       if (retryFailed && !bulk?.failed.length) return missing()
       const retry = retryFailed ? bulk : null
       const cached = new Map(
-        rows.map((row) => [`${row.namespace}/${row.table_name}`, row.location])
+        rows.map((row) => [`${row.namespace}/${row.table_name}`, row])
       )
       const tables =
         retry?.failed ??
@@ -195,9 +219,9 @@ export async function POST(request: NextRequest, context: Context) {
       bulk = progress
       // Workers share one paginated Glue listing per namespace for this run.
       const listings = new Map<string, Promise<Record<string, string>>>()
-      async function unchanged([namespace, name]: TableKey) {
-        const location = cached.get(`${namespace}/${name}`)
-        if (!location) return false
+      async function refreshIfNeeded([namespace, name]: TableKey) {
+        const row = cached.get(`${namespace}/${name}`)
+        if (!row?.location) return refreshTable([namespace, name])
         let listing = listings.get(namespace)
         if (!listing) {
           listing = read(
@@ -205,14 +229,22 @@ export async function POST(request: NextRequest, context: Context) {
           ).then((response) => response.json())
           listings.set(namespace, listing)
         }
-        return (await listing)[name] === location
+        if ((await listing)[name] !== row.location)
+          return refreshTable([namespace, name])
+        if (row.missing_count_for) {
+          const count = await countManifests(
+            `${catalogId}/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}/${row.missing_count_for}`
+          )
+          await db.execute(sql`UPDATE local_table_history SET manifest_count=${count}
+            WHERE catalog=${catalog} AND namespace=${namespace} AND table_name=${name}
+              AND snapshot_id=${row.missing_count_for} AND manifest_count IS NULL`)
+        } else progress.skipped++
       }
       const queue = tables.values()
       async function worker() {
         for (const table of queue) {
           try {
-            if (await unchanged(table)) progress.skipped++
-            else await refreshTable(table)
+            await refreshIfNeeded(table)
           } catch (error) {
             console.error("Table refresh failed", table, error)
             progress.failed.push(table)

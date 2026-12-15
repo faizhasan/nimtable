@@ -85,6 +85,9 @@ export function TablesContent() {
   )
   const visible = selectedStatus === "all" ? matches.slice(0, limit) : matches
   const stats = useTableDistributions(isLoading ? [] : visible)
+  const showCounts = visible.some(
+    ({ catalog }) => catalog === process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  )
   const filteredTables = visible
     .map((item, index) => {
       const data = stats[index]?.data
@@ -258,18 +261,25 @@ export function TablesContent() {
                     <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
                       Name
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
-                      Namespaces
-                    </th>
-                    <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
+                    <th className="px-3 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
                       Status
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
+                    <th className="px-3 py-3 text-right text-xs font-normal text-muted-foreground uppercase tracking-wider">
                       Storage
                     </th>
-                    <th className="px-6 py-3 text-left text-xs font-normal text-muted-foreground uppercase tracking-wider">
+                    <th className="whitespace-nowrap px-3 py-3 text-right text-xs font-normal text-muted-foreground uppercase tracking-wider">
                       Data Files
                     </th>
+                    {showCounts && (
+                      <>
+                        <th className="px-3 py-3 text-right text-xs font-normal text-muted-foreground uppercase tracking-wider">
+                          Snapshots
+                        </th>
+                        <th className="pl-3 pr-6 py-3 text-right text-xs font-normal text-muted-foreground uppercase tracking-wider">
+                          Manifests
+                        </th>
+                      </>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="bg-card divide-y divide-border">
@@ -285,17 +295,19 @@ export function TablesContent() {
                     >
                       <td
                         title={table.table}
-                        className="max-w-52 truncate px-6 py-4 text-sm font-normal text-card-foreground"
+                        className="max-w-52 truncate pl-6 pr-3 py-4 text-sm font-normal text-card-foreground"
                       >
                         {table.table}
+                        {selectedNamespace === "all" && (
+                          <div
+                            title={table.namespace}
+                            className="truncate text-xs text-muted-foreground"
+                          >
+                            {table.namespace}
+                          </div>
+                        )}
                       </td>
-                      <td
-                        title={table.namespace}
-                        className="max-w-44 truncate px-6 py-4 text-sm text-muted-foreground"
-                      >
-                        {table.namespace}
-                      </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-3 py-4 whitespace-nowrap">
                         {!table.status ? (
                           table.failed ? (
                             "Unavailable"
@@ -318,14 +330,33 @@ export function TablesContent() {
                           </Badge>
                         )}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-left">
+                      <td className="px-3 py-4 whitespace-nowrap text-sm text-muted-foreground text-right tabular-nums">
                         {table.data
                           ? formatBytes(table.data.dataFileSizeInBytes)
                           : "…"}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
-                        {table.data?.dataFileCount ?? "…"}
+                      <td className="px-3 py-4 whitespace-nowrap text-sm text-muted-foreground text-right tabular-nums">
+                        {table.data?.dataFileCount.toLocaleString() ?? "…"}
                       </td>
+                      {showCounts && (
+                        <>
+                          <td className="px-3 py-4 text-right text-sm tabular-nums text-muted-foreground">
+                            {table.data?.snapshotCount?.toLocaleString() ??
+                              (table.data || table.failed ? "—" : "…")}
+                          </td>
+                          <td
+                            className="pl-3 pr-6 py-4 text-right text-sm tabular-nums text-muted-foreground"
+                            title={
+                              table.data?.manifestCount == null
+                                ? "Refresh the table to cache its current manifest count"
+                                : "Manifest files in the current snapshot"
+                            }
+                          >
+                            {table.data?.manifestCount?.toLocaleString() ??
+                              (table.data || table.failed ? "—" : "…")}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   ))}
                 </tbody>
