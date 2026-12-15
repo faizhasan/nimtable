@@ -76,6 +76,7 @@ export function LocalRefresh({ table }: { table?: TableKey }) {
 type Progress = {
   total: number
   done: number
+  skipped: number
   failed: TableKey[]
 }
 
@@ -129,12 +130,12 @@ export function BulkRefresh({ catalog }: { catalog: string }) {
             {isError
               ? "Reconnecting to refresh status…"
               : running
-                ? `${progress.done} of ${progress.total} processed · ${progress.failed.length} failed. You can close this tab.`
+                ? `${progress.done} of ${progress.total} checked · ${progress.skipped} unchanged · ${progress.failed.length} failed. You can close this tab.`
                 : progress
                   ? progress.total === 0
                     ? "Refresh names from Glue first. No local tables found."
-                    : `${progress.done - progress.failed.length} updated · ${progress.failed.length} failed`
-                  : "Update schemas, snapshot history and file metrics for all local tables, across all prefixes."}
+                    : `${progress.done - progress.skipped - progress.failed.length} updated · ${progress.skipped} unchanged · ${progress.failed.length} failed`
+                  : "Check all local tables against Glue and refresh only new or changed tables in the background."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -160,7 +161,7 @@ export function BulkRefresh({ catalog }: { catalog: string }) {
             />
             {running || refresh.isPending
               ? "Refreshing…"
-              : "Refresh all tables from Glue"}
+              : "Refresh changed tables"}
           </Button>
         </div>
       </div>

@@ -77,7 +77,7 @@ dependencies {
   implementation "org.apache.hadoop:hadoop-common:${hadoopVersion}"
   implementation "org.apache.hadoop:hadoop-hdfs-client:${hadoopVersion}"
 
-  runtimeOnly "org.apache.iceberg:iceberg-aws-bundle:${icebergVersion}"
+  implementation "org.apache.iceberg:iceberg-aws-bundle:${icebergVersion}"
   runtimeOnly "org.apache.iceberg:iceberg-azure-bundle:${icebergVersion}"
   runtimeOnly "org.apache.iceberg:iceberg-gcp-bundle:${icebergVersion}"
 

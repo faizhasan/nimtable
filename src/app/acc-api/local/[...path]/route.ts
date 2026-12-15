@@ -26,7 +26,12 @@ import { finished } from "node:stream/promises"
 const catalog = process.env.NEXT_PUBLIC_LOCAL_CATALOG
 type Context = { params: Promise<{ path: string[] }> }
 type TableKey = [string, string]
-type Progress = { total: number; done: number; failed: TableKey[] }
+type Progress = {
+  total: number
+  done: number
+  skipped: number
+  failed: TableKey[]
+}
 
 // The local catalog runs in one standalone web process.
 let bulk: Progress | null = null
@@ -162,34 +167,52 @@ export async function POST(request: NextRequest, context: Context) {
   }
   try {
     if (path.length === 2 && path[1] === "bulk") {
-      const retry = request.nextUrl.searchParams.has("retry")
-      let tables: TableKey[]
-      if (retry) {
-        if (!bulk?.failed.length) return missing()
-        tables = bulk.failed
-      } else {
-        const { rows } = await db.execute(sql`
-          SELECT namespace, table_name FROM local_catalog
-          WHERE catalog=${catalog} AND table_name<>'' ORDER BY namespace, table_name`)
-        tables = rows.map((row) => [
-          String(row.namespace),
-          String(row.table_name),
-        ])
-      }
-      // Check after loading inventory so concurrent starts share the same run.
+      const { rows } = await db.execute<{
+        namespace: string
+        table_name: string
+        location: string | null
+      }>(sql`
+        SELECT namespace, table_name, metadata->>'metadata-location' AS location
+        FROM local_catalog WHERE catalog=${catalog} AND table_name<>''
+        ORDER BY namespace, table_name`)
       if (bulk && bulk.done < bulk.total) return Response.json(bulk)
-      const total = retry && bulk ? bulk.total : tables.length
+      const retryFailed = request.nextUrl.searchParams.has("retry")
+      if (retryFailed && !bulk?.failed.length) return missing()
+      const retry = retryFailed ? bulk : null
+      const cached = new Map(
+        rows.map((row) => [`${row.namespace}/${row.table_name}`, row.location])
+      )
+      const tables =
+        retry?.failed ??
+        rows.map<TableKey>((row) => [row.namespace, row.table_name])
+      const total = retry?.total ?? tables.length
       const progress: Progress = {
         total,
         done: total - tables.length,
+        skipped: retry?.skipped ?? 0,
         failed: [],
       }
       bulk = progress
+      // Workers share one paginated Glue listing per namespace for this run.
+      const listings = new Map<string, Promise<Record<string, string>>>()
+      async function unchanged([namespace, name]: TableKey) {
+        const location = cached.get(`${namespace}/${name}`)
+        if (!location) return false
+        let listing = listings.get(namespace)
+        if (!listing) {
+          listing = read(
+            `catalogs/${catalogId}/metadata-locations/${encodeURIComponent(namespace)}`
+          ).then((response) => response.json())
+          listings.set(namespace, listing)
+        }
+        return (await listing)[name] === location
+      }
       const queue = tables.values()
       async function worker() {
         for (const table of queue) {
           try {
-            await refreshTable(table)
+            if (await unchanged(table)) progress.skipped++
+            else await refreshTable(table)
           } catch (error) {
             console.error("Table refresh failed", table, error)
             progress.failed.push(table)
