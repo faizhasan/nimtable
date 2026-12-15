@@ -13,6 +13,7 @@ import { SnapshotsTab } from "@/app/table/snapshots"
 import { Button } from "@/components/ui/button"
 import { InfoTab } from "@/app/table/info"
 import { CatalogExplorer } from "@/components/data/CatalogExplorer"
+import { LocalRefresh } from "@/components/data/LocalRefresh"
 
 import { useTableData } from "../../hooks/useTableData"
 import { ScrewdriverWrenchIcon } from "@/components/icon"
@@ -81,6 +82,21 @@ export default function TablePage() {
     )
   }
 
+  const local = catalog === process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  if (!data && local) {
+    return (
+      <div className="space-y-4 p-6">
+        <h2 className="font-medium">
+          {namespace}.{table}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          Table details are unavailable locally. Refresh to save the schema,
+          snapshot history and file metrics.
+        </p>
+        <LocalRefresh table={[namespace, table]} />
+      </div>
+    )
+  }
   if (!data) {
     return null
   }
@@ -104,10 +120,14 @@ export default function TablePage() {
           table={table}
           rightSlot={
             <div className="flex items-center gap-2">
-              <button className="btn-secondary" onClick={handleRefresh}>
-                <RefreshCw className="w-4 h-4" />
-                <span>{isRefetching ? "Refreshing..." : "Refresh"}</span>
-              </button>
+              {local ? (
+                <LocalRefresh table={[namespace, table]} />
+              ) : (
+                <button className="btn-secondary" onClick={handleRefresh}>
+                  <RefreshCw className="w-4 h-4" />
+                  <span>{isRefetching ? "Refreshing..." : "Refresh"}</span>
+                </button>
+              )}
 
               <button
                 onClick={() => setShowOptimizeSheet(true)}

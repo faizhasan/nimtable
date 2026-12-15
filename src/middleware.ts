@@ -86,6 +86,18 @@ export function middleware(request: NextRequest) {
     !pathname.startsWith("/api/agent/") &&
     !pathname.startsWith("/api/ai-settings")
   ) {
+    const local = process.env.NEXT_PUBLIC_LOCAL_CATALOG
+    if (
+      local &&
+      request.method === "GET" &&
+      (pathname.startsWith(`/api/catalog/${local}/v1/namespaces`) ||
+        pathname.startsWith(`/api/distribution/${local}/`) ||
+        pathname.startsWith(`/api/manifest/${local}/`))
+    ) {
+      const url = request.nextUrl.clone()
+      url.pathname = `/acc-api/local${pathname.slice(4)}`
+      return NextResponse.rewrite(url)
+    }
     const javaApiBaseUrl = getJavaApiBaseUrl()
     if (!javaApiBaseUrl) {
       return NextResponse.json(

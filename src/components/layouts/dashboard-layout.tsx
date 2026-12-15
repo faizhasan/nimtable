@@ -5,6 +5,7 @@ import type React from "react"
 // import { TableDetail } from "@/components/table-detail"
 // import { CopilotPanel } from "@/components/copilot-panel"
 import { Sidebar } from "../sidebar"
+import { LocalRefresh } from "@/components/data/LocalRefresh"
 import {
   Bot,
   ChevronDown,
@@ -52,6 +53,14 @@ export function DashboardLayout({
               {title}
             </h1>
             <div className="flex items-center gap-4">
+              {process.env.NEXT_PUBLIC_LOCAL_CATALOG && (
+                <>
+                  <span className="hidden text-xs text-muted-foreground lg:inline">
+                    Local: {process.env.NEXT_PUBLIC_LOCAL_CATALOG}
+                  </span>
+                  <LocalRefresh />
+                </>
+              )}
               {catalogParam && (
                 <Link
                   href={`/data/catalog?catalog=${encodeURIComponent(catalogParam)}`}

@@ -48,6 +48,14 @@ docker compose up -d
 
 Access the UI at [http://localhost:3000](http://localhost:3000).
 
+### Optional local Glue browsing
+
+For a single Glue catalog, set `NEXT_PUBLIC_LOCAL_CATALOG` to its name when building the web app and run the backend migrations through V6 against the same PostgreSQL database. Leave it unset for live browsing.
+
+Click **Refresh names from Glue** to replace the local namespace and table list. This respects the catalog's `namespace-prefixes` setting and keeps empty namespaces. Open a table and click **Refresh table from Glue** to save its Iceberg metadata and current file metrics. Both refreshes are manual. Reloading the page reads PostgreSQL, even when details are missing. Existing file metrics use the most recently cached snapshot until you refresh the table.
+
+The local copy does not include manifest contents or sample rows. Preview refreshes, SQL queries and maintenance operations still use the source. The Java API remains live when accessed directly.
+
 #### Default Admin Login
 
 - **Username:** `admin`
