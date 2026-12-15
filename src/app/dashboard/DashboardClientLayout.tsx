@@ -20,9 +20,12 @@ export default function DashboardClientLayout({
   const pathname = usePathname()
   const title = getDashboardTitle(pathname)
 
-  return (
-    <DashboardProvider>
-      <DashboardLayout title={title}>{children}</DashboardLayout>
-    </DashboardProvider>
-  )
+  const layout = <DashboardLayout title={title}>{children}</DashboardLayout>
+  if (
+    pathname === "/dashboard/activity" &&
+    process.env.NEXT_PUBLIC_LOCAL_CATALOG
+  ) {
+    return layout
+  }
+  return <DashboardProvider>{layout}</DashboardProvider>
 }

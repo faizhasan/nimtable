@@ -218,7 +218,7 @@ export function ActivityFeed() {
                   </TooltipContent>
                 </Tooltip>
                 <span className="text-muted-foreground shrink-0">
-                  — Compaction job completed
+                  · Replace snapshot
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted-foreground">
