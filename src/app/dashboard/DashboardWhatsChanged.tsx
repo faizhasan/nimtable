@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { formatBytes } from "@/lib/utils"
 import { ArrowDownRight, ArrowUpRight, History, Minus } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
@@ -17,11 +18,6 @@ type Snapshot = {
 }
 
 const STORAGE_KEY = "nimtable.dashboard.lastSnapshot.v1"
-
-function formatDelta(n: number) {
-  const sign = n > 0 ? "+" : ""
-  return `${sign}${n}`
-}
 
 function formatWhen(ts: number) {
   const diffMs = Date.now() - ts
@@ -231,7 +227,8 @@ export function DashboardWhatsChanged({
                 <div className="min-w-0">
                   <div className="text-xs text-muted-foreground">{c.label}</div>
                   <div className="text-sm text-card-foreground">
-                    {formatDelta(c.delta)}
+                    {c.delta > 0 ? "+" : ""}
+                    {c.key === "bytes" ? formatBytes(c.delta) : c.delta}
                   </div>
                 </div>
                 <Badge variant="outline" className={`text-xs ${badgeClass}`}>

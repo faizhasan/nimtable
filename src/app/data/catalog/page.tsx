@@ -36,7 +36,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { BulkRefresh } from "@/components/data/LocalRefresh"
 import { useToast } from "@/hooks/use-toast"
-import { errorToString } from "@/lib/utils"
+import { errorToString, formatBytes } from "@/lib/utils"
 import { CircleQuestionIcon } from "@/components/icon"
 import {
   Tooltip,
@@ -361,7 +361,7 @@ export default function CatalogPage() {
               </div>
               <div>
                 <p className="text-xs text-muted-foreground mb-1">
-                  Storage size (GB)
+                  Storage size
                 </p>
                 <p className="text-sm font-medium text-card-foreground">
                   {loadingMetrics ? (
@@ -371,7 +371,7 @@ export default function CatalogPage() {
                       Load metrics
                     </Button>
                   ) : stats.storageSize !== null ? (
-                    `${(stats.storageSize / (1024 * 1024)).toFixed(2)} MB`
+                    formatBytes(stats.storageSize)
                   ) : (
                     "Unavailable"
                   )}
@@ -433,7 +433,7 @@ export default function CatalogPage() {
                   Target File Size
                 </p>
                 <p className="text-sm font-medium text-card-foreground">
-                  {formatFileSize(
+                  {formatBytes(
                     Number.parseInt(
                       config?.overrides?.["write.target-file-size-bytes"] ||
                         "134217728"
@@ -528,13 +528,4 @@ export default function CatalogPage() {
       </div>
     </div>
   )
-}
-
-// Helper function to format file sizes
-function formatFileSize(bytes: number): string {
-  if (bytes === 0) return "0 Bytes"
-  const k = 1024
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"]
-  const i = Math.floor(Math.log(bytes) / Math.log(k))
-  return Number.parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i]
 }

@@ -16,6 +16,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { formatBytes } from "@/lib/utils"
 
 import { getOptimizationRecommendation } from "@/components/table/file-distribution"
 import { useNamespaces } from "../hooks/useNamespaces"
@@ -319,7 +320,7 @@ export function TablesContent() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground text-left">
                         {table.data
-                          ? `${(table.data.dataFileSizeInBytes / (1024 * 1024)).toFixed(2)} MB`
+                          ? formatBytes(table.data.dataFileSizeInBytes)
                           : "…"}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">

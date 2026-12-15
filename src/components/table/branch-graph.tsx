@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useToast } from "@/hooks/use-toast"
 import { getManifestList } from "@/lib/data-loader"
-import { errorToString } from "@/lib/utils"
+import { errorToString, formatBytes } from "@/lib/utils"
 import { analyzeBranches, type SnapshotWithBranch } from "@/lib/branch-utils"
 
 // Graph node for visualization
@@ -43,18 +43,6 @@ export interface GraphEdge {
   color: string
   fromColumn: number
   toColumn: number
-}
-
-// ManifestItem component (migrated and adapted from snapshots.tsx)
-function formatFileSize(bytes: number): string {
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  let size = bytes
-  let unitIndex = 0
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024
-    unitIndex++
-  }
-  return `${size.toFixed(1)} ${units[unitIndex]}`
 }
 
 function ManifestItem({
@@ -170,7 +158,7 @@ function ManifestItem({
                       <div>Content: {manifest.content}</div>
                       <div>Sequence Number: {manifest.sequence_number}</div>
                       <div>Partition Spec ID: {manifest.partition_spec_id}</div>
-                      <div>Length: {formatFileSize(manifest.length)}</div>
+                      <div>Length: {formatBytes(manifest.length)}</div>
                     </div>
                   </div>
                   <div className="space-y-2">
@@ -221,7 +209,7 @@ function ManifestItem({
                                 </div>
                                 <div className="text-muted-foreground">
                                   Size:{" "}
-                                  {formatFileSize(file.file_size_in_bytes)},
+                                  {formatBytes(file.file_size_in_bytes)},
                                   Records: {file.record_count}
                                 </div>
                                 {file.content && (
@@ -282,7 +270,7 @@ function ManifestItem({
                         Path: {file.file_path}
                       </div>
                       <div className="text-muted-foreground">
-                        Size: {formatFileSize(file.file_size_in_bytes)},
+                        Size: {formatBytes(file.file_size_in_bytes)},
                         Records: {file.record_count}
                       </div>
                       {file.content && (
